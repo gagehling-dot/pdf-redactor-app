@@ -227,7 +227,8 @@ const FILES = [
  "vendor/tesseract/worker.min.js"
 ];
 self.addEventListener('install', e => e.waitUntil(
-  caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
+  // cache: 'reload' = fetch fresh copies, not the browser's (up to 10 minutes old) copies of the previous version
+  caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim())));
