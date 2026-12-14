@@ -1,0 +1,191 @@
+// Automatic detection for the phone/tablet app: a step-by-step copy of the rule part of the Mac
+// version (names.py: find_name_spans / find_place_spans / find_town_spans; pdf_redactor.py:
+// detect_patterns / detect_entities without the language model). The patterns and word lists
+// come from data/rules.json, generated from the Mac code by tools/build_mobile_data.py.
+// Works on plain text only; the caller turns character positions into boxes.
+
+const W = '\\p{L}\\p{N}_';
+const WORDCH = new RegExp(`^[${W}-]`, 'u');
+const strip = (w, chars) => { let a = 0, b = w.length; while (a < b && chars.includes(w[a])) a++; while (b > a && chars.includes(w[b - 1])) b--; return w.slice(a, b); };
+const rstrip = (w, chars) => { let b = w.length; while (b > 0 && chars.includes(w[b - 1])) b--; return w.slice(0, b); };
+const cap = w => w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w;
+const isUpper = c => !!c && c !== c.toLowerCase() && c === c.toUpperCase();
+
+export function makeDetector(R) {
+  const S = k => new Set(R[k]);
+  const FIRST = S('first_names'), TITLE = S('title_words'), STOP = S('stop'), REL = S('rel_words'),
+    COMMON = S('common_word_names'), NOTP = S('not_places'), REGIONS = S('regions'), STARTERS = S('place_starters'),
+    INIT_BL = S('initial_blacklist'), STREET_LEAD = S('street_lead');
+  const G = k => new RegExp(R.rx[k].src, R.rx[k].flags + 'gud');
+  const T = k => new RegExp(R.rx[k].src, R.rx[k].flags + 'u');
+  const X = Object.fromEntries(Object.keys(R.rx).map(k => [k, G(k)]));
+  const MORE_PLACE = new RegExp(R.rx.MORE_PLACE.src, R.rx.MORE_PLACE.flags + 'yud');     // like Python's match(text, pos)
+  const ABSTRACT_END = T('ABSTRACT_END'), NOUN_PARTS = T('NOUN_PARTS'), DRUG_END = T('DRUG_END');
+  const DET = R.detectors.map(d => ({...d, rules: d.rx.map(r => new RegExp(r.src, r.flags + 'gud'))}));
+  const towns = new Map();
+  for (const n of R.towns) { const f = n.split(/[\s-]/)[0]; if (!towns.has(f)) towns.set(f, []); towns.get(f).push(n); }
+  for (const v of towns.values()) v.sort((a, b) => b.length - a.length);
+  const translit = s => [...s].map(c => R.translit[c] ?? c).join('');
+  const norm = s => translit(s.normalize('NFC').toLowerCase()).replace(/[-‐‑–'\s]+/g, '');
+  const isFirst = w => w.split('-').every(p => FIRST.has(cap(p)));
+  const grp = (rx, text, cat, src, g = 'name') => [...text.matchAll(rx)].filter(m => m.indices.groups && m.indices.groups[g])
+    .map(m => [m.indices.groups[g][0], m.indices.groups[g][1], cat, src]);
+
+  function merge(spans) {          // keep the longest of overlapping spans (ties: the first)
+    const kept = [];
+    for (const s of [...spans].sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]) || a[0] - b[0]))
+      if (!kept.some(k => s[0] < k[1] && s[1] > k[0])) kept.push(s);
+    return kept.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  }
+  function stripTitles(t, start) {
+    const toks = [...t.matchAll(/\S+/g)]; let i = 0, j = toks.length;
+    while (i < j && TITLE.has(rstrip(toks[i][0], '.'))) i++;
+    while (j > i && (STOP.has(rstrip(toks[j - 1][0], '.,;:')) || TITLE.has(rstrip(toks[j - 1][0], '.,;:')))) j--;
+    if (i >= j) return null;
+    const s = toks[i].index, e = toks[j - 1].index + toks[j - 1][0].length, cut = rstrip(t.slice(s, e), '.,;:)');
+    return [start + s, start + s + cut.length];
+  }
+  function nameSpans(text) {
+    const spans = [];
+    for (const [k, why] of [['TITLED', 'titled'], ['ACAD', 'academic'], ['REL', 'relation']])
+      for (const m of text.matchAll(X[k])) {
+        if (/^(?:der|die|das|dem|den|des|einer|eines)\s/.test(m.groups.name)) continue;   // "die Ärztin der Ambulanz"
+        const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (r) spans.push([r[0], r[1], 'Name', why]);
+      }
+    spans.push(...grp(X.BORN, text, 'Name', 'born'));
+    for (const m of text.matchAll(X.FIRSTLAST)) {
+      const last = m.groups.name.split(/\s+/).pop();
+      if (!STOP.has(last) && !TITLE.has(last)) spans.push([...m.indices.groups.name, 'Name', 'firstname']);
+    }
+    for (const m of text.matchAll(X.ROLE_AFTER)) { const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (r) spans.push([r[0], r[1], 'Name', 'role']); }
+    for (const m of text.matchAll(X.NICK)) {
+      const g = ['a', 'b', 'c'].find(k => m.groups[k]);
+      if (g && !STOP.has(m.groups[g])) spans.push([...m.indices.groups[g], 'Name', 'nickname']);
+    }
+    for (const m of text.matchAll(X.SURNAME_FIRST)) {
+      const last = m.groups.last, c = cap(last), endFirst = m.indices.groups.first[1];
+      if (isFirst(m.groups.first) && !STOP.has(c) && !TITLE.has(c) && !REL.has(c) && !isFirst(last) && !towns.has(c)
+          && !/^\.\s*\d/.test(text.slice(endFirst)))                                     // "Jan. 2025" = January
+        spans.push([...m.indices.groups.name, 'Name', 'listname']);
+    }
+    for (const m of text.matchAll(X.NAME_LABEL))
+      if (!m.groups.name.replace(/,/g, ' ').split(/\s+/).some(w => STOP.has(w))) spans.push([...m.indices.groups.name, 'Name', 'namelabel']);
+    for (const m of text.matchAll(X.INITIALS)) { const t = m[0].trim(); if (!INIT_BL.has(t)) spans.push([m.index, m.index + t.length, 'Name', 'initials']); }
+    return merge(spans);
+  }
+  function streetSpans(text) {      // leading words like "Anschrift lautet" are not part of the street
+    return grp(X.STREET, text, 'Address', 'street').map(([s, e, c, w]) => {
+      for (;;) { const m = /^(\S+)\s+(?=\S)/.exec(text.slice(s, e)); if (!m || !STREET_LEAD.has(m[1])) break; s += m[0].length; }
+      return [s, e, c, w];
+    });
+  }
+  function placePlausible(name) {   // without the language model: lists and word endings only
+    const parts = name.split(/[\s-]/), first = parts[0], last = parts[parts.length - 1];
+    if (towns.has(name) || towns.has(first) || STARTERS.has(first) || REGIONS.has(name)) return true;
+    return !(NOTP.has(last) || ABSTRACT_END.test(last) || NOUN_PARTS.test(last) || DRUG_END.test(last));
+  }
+  function townSpans(text) {
+    const out = [];
+    for (const m of text.matchAll(X.CAP_WORD)) {
+      const word = m[0], first = towns.has(word) ? word : word.replace(/(?:er|s)$/, '');
+      for (const name of towns.get(first) || towns.get(word) || []) {
+        if (!text.startsWith(name, m.index)) continue;
+        let end = m.index + name.length; const suf = /^(?:er|s)?/.exec(text.slice(end, end + 2))[0];
+        if (!name.includes(' ') && suf) end += suf.length;
+        if (!WORDCH.test(text.slice(end, end + 1))) { out.push([m.index, end, 'Place', 'town']); break; }
+      }
+    }
+    return out;
+  }
+  function placeSpans(text) {
+    const spans = [...streetSpans(text), ...grp(X.STREET_SIMPLE, text, 'Address', 'street'), ...grp(X.ZIPCITY, text, 'Place', 'zip')];
+    const bad = w => TITLE.has(w) || STOP.has(w);
+    for (const m of text.matchAll(X.RESIDENCE)) {
+      const base = m.indices.groups.rest[0];
+      for (const p of m.groups.rest.matchAll(X.PREP_PLACE)) {
+        if (bad(p.groups.name) || !placePlausible(p.groups.name)) continue;      // "in Teilzeit": try the next one
+        let e = base + p.indices.groups.name[1];
+        spans.push([base + p.indices.groups.name[0], e, 'Place', 'residence']);
+        for (;;) {                                                                 // "in Bad Salzdetfurth und Bad Gandersheim"
+          MORE_PLACE.lastIndex = e; const mo = MORE_PLACE.exec(text);
+          if (!mo || bad(mo.groups.name) || !placePlausible(mo.groups.name)) break;
+          spans.push([...mo.indices.groups.name, 'Place', 'residence']); e = mo.indices.groups.name[1];
+        }
+        break;                                                                     // only the first place after the verb
+      }
+    }
+    for (const m of text.matchAll(X.RES_AFTER))
+      if (!bad(m.groups.name) && placePlausible(m.groups.name)) spans.push([...m.indices.groups.name, 'Place', 'residence2']);
+    return merge([...spans, ...townSpans(text)]);
+  }
+  function nameWordOk(w) {
+    w = strip(w, '.,;:()');
+    if (STOP.has(w) || TITLE.has(w) || REL.has(w)) return false;
+    if (FIRST.has(w)) return true;
+    return !(NOUN_PARTS.test(w) || DRUG_END.test(w));
+  }
+  function namePlausible(t) {
+    const words = t.split(/[\s,]+/).map(w => strip(w, '.,;:()')).filter(Boolean);
+    while (words.length && (STOP.has(words[0]) || TITLE.has(words[0]))) words.shift();
+    return words.length > 0 && words.every(w => nameWordOk(w) || w.length <= 2);
+  }
+  // a word the user searches for: German spellings (ü = ue, ß = ss), any case, genitive -s, line wraps
+  function termRegex(term, variants = true) {
+    let s = term.trim().normalize('NFC'); if (variants) s = translit(s.toLowerCase());
+    let out = '';
+    for (let i = 0; i < s.length; i++) {
+      const pair = s.slice(i, i + 2), c = s[i];
+      if (variants && R.back[pair]) { out += `(?:${pair}|${R.back[pair]})`; i++; continue; }
+      if (/\s/.test(c)) { out += '\\s+'; while (i + 1 < s.length && /\s/.test(s[i + 1])) i++; }
+      else if ('-‐‑–'.includes(c)) out += '[-‐‑–]\\s?';
+      else out += c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+    }
+    return new RegExp(`(?<![${W}])${out}${variants ? R.suffix : ''}(?![${W}])`, 'giud');
+  }
+
+  // texts: one string per page. kinds: detector keys + 'names' / 'places'.
+  // -> per page a list of {s, e, kind, cat, src, why, common}
+  function detect(texts, kinds) {
+    const res = texts.map(() => []);
+    for (const d of DET) if (kinds.includes(d.key)) texts.forEach((text, p) => {
+      const spans = [];
+      for (const rx of d.rules) for (const m of text.matchAll(rx)) {
+        const v = m.indices.groups && 'v' in m.indices.groups ? m.indices.groups.v : [m.index, m.index + m[0].length];
+        if (v && v[1] > v[0] && !spans.some(([a, b]) => v[0] >= a && v[1] <= b)) spans.push(v);
+      }
+      for (const [s, e] of spans.sort((a, b) => a[0] - b[0])) res[p].push({s, e, kind: d.key, src: 'pattern', why: 'pattern'});
+    });
+    const wantN = kinds.includes('names'), wantP = kinds.includes('places');
+    if (!wantN && !wantP) return res;
+    const seen = new Map(), clean = texts.map(text => {
+      const out = [];
+      for (let [s0, e0, cat, src] of merge([...(wantN ? nameSpans(text) : []), ...(wantP ? placeSpans(text) : [])])) {
+        while (e0 > s0 && '.,;:)('.includes(text[e0 - 1])) e0--;
+        const t = text.slice(s0, e0).trim();
+        if (t.length < 2 || /^\d+$/.test(t) || (cat !== 'Address' && !isUpper(t[0]))) continue;
+        if (!t.includes(' ') && (STOP.has(rstrip(t, '.')) || TITLE.has(rstrip(t, '.')))) continue;
+        if (cat === 'Name' && !namePlausible(t)) continue;      // "Ans Telefon", "Lorazepam"
+        out.push([s0, e0, cat, src]);
+        const terms = cat === 'Name' ? t.split(/\s+/).map(w => strip(w, '.,;:()')).filter(w => w.length >= 3 && isUpper(w[0]) && !w.includes('.') && nameWordOk(w))
+          : cat === 'Place' ? (t.length >= 4 ? [t] : []) : [];
+        for (const w of terms) if (!seen.has(norm(w))) seen.set(norm(w), [w, cat]);
+      }
+      return out;
+    });
+    const rxs = [...seen.values()].map(([w, cat]) => [termRegex(w), cat]);
+    texts.forEach((text, p) => {          // other mentions of a found name or place, on every page
+      const taken = [...clean[p]];
+      for (const [rx, cat] of rxs) for (const m of text.matchAll(rx)) {
+        const a = m.index, b = m.index + m[0].length;
+        if (b > a && isUpper(text[a]) && !taken.some(([x, y]) => a < y && b > x)) taken.push([a, b, cat, 'mention']);
+      }
+      for (const [s, e, cat, src] of taken.sort((a, b) => a[0] - b[0])) {
+        const t = text.slice(s, e);
+        res[p].push({s, e, kind: cat === 'Name' ? 'names' : 'places', cat, src, why: R.why[src] || src,
+          common: src === 'mention' && COMMON.has(t.toLowerCase())});
+      }
+    });
+    return res;
+  }
+  return {detect, termRegex, norm, detectors: DET.map(({key, label, on}) => ({key, label, on}))};
+}

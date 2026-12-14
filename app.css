@@ -10,6 +10,9 @@ header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(-
 .btn.small{padding:4px 12px;min-height:36px}
 select{font:inherit;padding:6px;border:1px solid var(--line);border-radius:8px;background:#fff;min-height:40px}
 #lock{font-size:12px;color:var(--mut);padding:3px 12px;background:#eef6ee}
+#err{background:#fdecea;color:#8a1c12;font-size:13px;padding:6px 12px;border-bottom:1px solid #f3b8b0;overflow-wrap:anywhere}
+#pagewarn{background:#fff3cd;color:#7a4b00;font-size:13px;padding:6px 12px;border-bottom:1px solid #f1d49a}
+.why{display:block;color:var(--mut);font-size:11px;font-style:normal}
 #main{flex:1;display:flex;min-height:0}
 #viewer{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .bar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -28,7 +31,7 @@ select{font:inherit;padding:6px;border:1px solid var(--line);border-radius:8px;b
 input[type=search]{font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;min-height:40px}
 .hint{color:var(--mut);font-size:13px}
 .chk{display:flex;align-items:center;gap:6px;font-size:14px;margin:4px 0}
-.chk input{width:20px;height:20px}
+.chk input{width:20px;height:20px;flex:none}
 #kinds{columns:2;margin-bottom:8px}
 progress{width:100%;height:8px}
 .grp{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}

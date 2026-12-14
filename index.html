@@ -28,6 +28,7 @@
   <select id="lang" aria-label="Language"><option value="de">DE</option><option value="en">EN</option></select>
 </header>
 <div id="lock" data-t="lock">Everything stays on this device. Nothing is sent anywhere.</div>
+<div id="err" hidden></div>
 <main id="main">
   <section id="viewer">
     <div class="bar">
@@ -37,6 +38,7 @@
       <span class="sp"></span>
       <label class="chk"><input type="checkbox" id="preview"> <span data-t="preview">preview as redacted</span></label>
     </div>
+    <div id="pagewarn" hidden></div>
     <div id="stage">
       <div id="empty" data-t="empty">Open a PDF to start. Use invented test files only.</div>
       <div id="pagewrap" hidden><canvas id="pc"></canvas><div id="ov"></div></div>
