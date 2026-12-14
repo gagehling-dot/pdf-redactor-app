@@ -1,0 +1,57 @@
+:root{--bg:#f3f4f6;--panel:#fff;--line:#d9dce1;--txt:#1d2430;--mut:#6b7380;--acc:#1f6feb;--yel:rgba(255,214,0,.5)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg)}
+body{font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--txt);display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-size:16px;white-space:nowrap}.tag{font-size:11px;font-weight:600;background:#fff3cd;color:#8a4b00;border-radius:4px;padding:1px 6px;margin-left:4px}
+.sp{flex:1}
+.btn{font:inherit;padding:8px 14px;border:1px solid var(--line);background:#fff;border-radius:8px;cursor:pointer;display:inline-block;min-height:40px}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}.btn:disabled{opacity:.45}
+.btn.small{padding:4px 12px;min-height:36px}
+select{font:inherit;padding:6px;border:1px solid var(--line);border-radius:8px;background:#fff;min-height:40px}
+#lock{font-size:12px;color:var(--mut);padding:3px 12px;background:#eef6ee}
+#main{flex:1;display:flex;min-height:0}
+#viewer{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.bar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+#stage{flex:1;min-height:0;overflow:auto;padding:12px;text-align:center;-webkit-overflow-scrolling:touch}
+#empty{color:var(--mut);padding:40px 16px}
+#pagewrap{position:relative;display:inline-block;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+#pc{display:block}
+#ov{position:absolute;inset:0}
+.box{position:absolute;background:var(--yel);border:1px solid #d9a400}
+.box.off{background:none;border:1px dashed #888}
+.box.pv{background:#000;border:none}
+.box.flash{outline:3px solid var(--acc)}
+#panel{width:360px;flex:none;background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:10px 14px}
+#panel h3{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:16px 0 6px}
+.row{display:flex;gap:6px}.row input{flex:1;min-width:0}
+input[type=search]{font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;min-height:40px}
+.hint{color:var(--mut);font-size:13px}
+.chk{display:flex;align-items:center;gap:6px;font-size:14px;margin:4px 0}
+.chk input{width:20px;height:20px}
+#kinds{columns:2;margin-bottom:8px}
+progress{width:100%;height:8px}
+.grp{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.gh{display:flex;align-items:center;gap:8px;background:#f7f8fa;padding:6px 8px;font-weight:600}
+.gh .t{flex:1;overflow-wrap:anywhere}
+.it{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border-top:1px solid #eef0f3;font-size:13px}
+.it .p{color:var(--mut);width:34px;flex:none}.it .c{flex:1;overflow-wrap:anywhere}.it b{background:var(--yel)}
+.it.off{opacity:.5}
+#times div{display:flex;justify-content:space-between;border-bottom:1px dotted var(--line);padding:2px 0}
+#tabs{display:none}
+#modal{position:fixed;inset:0;background:rgba(20,24,32,.55);display:flex;align-items:center;justify-content:center;z-index:9}
+#modal[hidden]{display:none}
+.card{background:#fff;border-radius:12px;padding:18px 20px;max-width:520px;width:92%;max-height:90vh;overflow:auto}
+.card h2{margin:0 0 10px;font-size:18px}
+.ok{color:#1a7f37;font-weight:600}.bad{color:#b42318;font-weight:600}
+.warn{background:#fff6e5;border:1px solid #f1d49a;border-radius:8px;padding:8px;font-size:13px;margin:8px 0}
+.btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+/* phones: one column, page and finds as tabs */
+@media (max-width:760px){
+  #panel{display:none;width:auto;flex:1;border-left:none}
+  body.showpanel #panel{display:block}body.showpanel #viewer{display:none}
+  #tabs{display:flex;border-top:1px solid var(--line);background:var(--panel)}
+  #tabs button{flex:1;font:inherit;padding:12px;border:none;background:none;color:var(--mut)}
+  #tabs button.act{color:var(--acc);font-weight:600}
+  header .btn{padding:8px 10px}
+}

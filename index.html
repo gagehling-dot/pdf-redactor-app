@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Nothing may be loaded from or sent to any other place than this app itself:
+     no internet requests at all, so document content cannot leave the device. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>PDF Redactor</title>
+<link rel="stylesheet" href="app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#1f6feb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="vendor/tesseract/tesseract.min.js"></script>
+<script src="vendor/pdf-lib/pdf-lib.min.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <b class="brand">PDF Redactor <span class="tag" data-t="test">test version</span></b>
+  <span class="sp"></span>
+  <label class="btn primary" for="file" data-t="open">Open PDF</label>
+  <input type="file" id="file" accept="application/pdf" hidden>
+  <button id="bSave" class="btn" disabled data-t="save">Save redacted PDF</button>
+  <select id="lang" aria-label="Language"><option value="de">DE</option><option value="en">EN</option></select>
+</header>
+<div id="lock" data-t="lock">Everything stays on this device. Nothing is sent anywhere.</div>
+<main id="main">
+  <section id="viewer">
+    <div class="bar">
+      <button id="prev" class="btn small">&lsaquo;</button>
+      <span id="plabel"></span>
+      <button id="next" class="btn small">&rsaquo;</button>
+      <span class="sp"></span>
+      <label class="chk"><input type="checkbox" id="preview"> <span data-t="preview">preview as redacted</span></label>
+    </div>
+    <div id="stage">
+      <div id="empty" data-t="empty">Open a PDF to start. Use invented test files only.</div>
+      <div id="pagewrap" hidden><canvas id="pc"></canvas><div id="ov"></div></div>
+    </div>
+  </section>
+  <aside id="panel">
+    <div id="status" class="hint"></div>
+    <div class="bar2"><progress id="prog" value="0" max="1" hidden></progress></div>
+    <h3 data-t="find">Find a word</h3>
+    <div class="row"><input type="search" id="term" data-tp="termph" placeholder="Name, place …"><button id="bFind" class="btn" disabled data-t="go">Find</button></div>
+    <h3 data-t="auto">Automatic detection</h3>
+    <div id="kinds"></div>
+    <button id="bDetect" class="btn" disabled data-t="detect">Detect</button>
+    <h3 data-t="marks">Marks</h3>
+    <div id="list" class="hint" data-t="nomarks">No marks yet.</div>
+    <h3 data-t="times">Timings (this device)</h3>
+    <div id="times" class="hint"></div>
+  </aside>
+</main>
+<nav id="tabs">
+  <button data-tab="viewer" class="act" data-t="tabpage">Page</button>
+  <button data-tab="panel" data-t="tabfinds">Finds</button>
+</nav>
+<div id="modal" hidden><div class="card" id="card"></div></div>
+</body>
+</html>
