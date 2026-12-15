@@ -280,32 +280,12 @@ function renderOv(flash) {
       d.style.cssText = `left:${r[0] * z}px;top:${r[1] * z}px;width:${(r[2] - r[0]) * z}px;height:${(r[3] - r[1]) * z}px`;
       const pt = tag ? fitPt(tag, r[2] - r[0], r[3] - r[1]) : 0;
       if (pt) { d.textContent = tag; d.style.fontSize = (pt * z) + 'px'; d.style.lineHeight = ((r[3] - r[1]) * z) + 'px'; }
-      if (!pv && !drawMode) d.onclick = e => { e.stopPropagation(); showPop(h, e.clientX, e.clientY); };
+      if (!pv && !drawMode) d.onclick = e => { e.stopPropagation(); remember(); h.on = !h.on; renderList(); renderOv(); };
       v.ov.appendChild(d);
     }
   }
 }
-// small menu when a box on the page is tapped (instead of switching it off straight away)
-function showPop(h, x, y) {
-  const auto = h.kind === 'names' || h.kind === 'places', P = $('#pop');
-  P.innerHTML = `<div class="pt">${esc(h.kind === 'manual' ? t('drawnone') : h.text.replace(/\s+/g, ' '))}</div>`
-    + (h.kind === 'manual' ? `<button data-a="del">${esc(t('pmdel'))}</button>` : `<button data-a="tog">${esc(t(h.on ? 'pmoff' : 'pmon'))}</button>`)
-    + (auto ? `<button data-a="never">${esc(t('pmnever'))}</button>` : '')
-    + `<button data-a="list">${esc(t('pmlist'))}</button>`;
-  P.hidden = false;
-  const w = P.offsetWidth, hh = P.offsetHeight;
-  P.style.left = Math.max(6, Math.min(innerWidth - w - 6, x - w / 2)) + 'px';
-  P.style.top = (y + hh + 16 < innerHeight ? y + 14 : Math.max(6, y - hh - 14)) + 'px';
-  P.onclick = e => {
-    const a = e.target.dataset.a; if (!a) return; hidePop();
-    if (a === 'tog') { remember(); hits.filter(x => x.kind === h.kind && D.norm(x.text) === D.norm(h.text) && x.page === h.page && x.key === h.key).forEach(x => x.on = !x.on); renderList(); renderOv(); }
-    if (a === 'del') { remember(); hits = hits.filter(x => x !== h); renderList(); renderOv(); }
-    if (a === 'never') neverPropose(h.text, hits.filter(x => x.kind === h.kind && D.norm(x.text) === D.norm(h.text)));
-    if (a === 'list') { setTab('panel'); const it = document.querySelector(`.it[data-id="${h.id}"]`); if (it) { openKind(h.kind); it.scrollIntoView({block: 'center'}); it.classList.add('flash'); setTimeout(() => it.classList.remove('flash'), 1500); } }
-  };
-}
 function hidePop() { $('#pop').hidden = true; }
-document.addEventListener('pointerdown', e => { if (!$('#pop').hidden && !$('#pop').contains(e.target) && !e.target.classList.contains('box')) hidePop(); });
 function neverPropose(text, arr) {
   const word = text.replace(/\s+/g, ' ').trim();
   if (!confirm(`${t('neverq')} „${word}“`)) return;
@@ -350,36 +330,60 @@ $('#prev').onclick = () => showPage(cur - 1); $('#next').onclick = () => showPag
 $('#preview').onchange = () => renderOv();
 let rz = null; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (doc) setZoom(zoom); }, 150); });
 
-// ---------------------------------------------------------------- zoom: buttons, pinch with two fingers, ctrl + mouse wheel
-function setZoom(z, fx, fy) {             // fx/fy: point on the screen that should stay in place
-  const st = $('#stage'), old = scale, r = st.getBoundingClientRect();
-  fx = fx == null ? st.clientWidth / 2 : fx - r.left; fy = fy == null ? st.clientHeight / 2 : fy - r.top;
-  const cx = st.scrollLeft + fx, cy = st.scrollTop + fy;
-  zoom = Math.max(0.5, Math.min(5, z)); layout();
-  const f = scale / old; st.scrollLeft = cx * f - fx; st.scrollTop = cy * f - fy;
+// ---------------------------------------------------------------- zoom: buttons, pinch with two fingers, ctrl + mouse wheel / trackpad
+// While the fingers move, the pages are only stretched (cheap, smooth); the real re-layout and sharper
+// drawing happen once, when the gesture ends. The point under the fingers stays under the fingers.
+const clampZ = z => Math.max(0.5, Math.min(5, z));
+function pointAt(x, y) { const b = $('#pages').getBoundingClientRect(); return [(x - b.left) / scale, (y - b.top) / scale]; }
+function setZoom(z, x, y, pt) {           // x/y: screen point that should stay in place; pt: page point that belongs there
+  const st = $('#stage'), r = st.getBoundingClientRect();
+  if (x == null) { x = r.left + st.clientWidth / 2; y = r.top + st.clientHeight / 2; }
+  pt = pt || pointAt(x, y);
+  zoom = clampZ(z); layout();
+  const b = $('#pages').getBoundingClientRect();
+  st.scrollLeft += b.left + pt[0] * scale - x; st.scrollTop += b.top + pt[1] * scale - y;
 }
 $('#zin').onclick = () => setZoom(zoom * 1.25); $('#zout').onclick = () => setZoom(zoom / 1.25); $('#zfit').onclick = () => setZoom(1);
+let g = null;                             // gesture in progress
+function gStart(x, y) { const b = $('#pages').getBoundingClientRect(); g = {b, pt: [(x - b.left) / scale, (y - b.top) / scale], z0: zoom, s: 1, x, y}; $('#pages').style.willChange = 'transform'; }
+function gMove(s, x, y) {
+  if (!g) return; g.s = clampZ(g.z0 * s) / g.z0; g.x = x; g.y = y;
+  const tx = x - g.b.left - g.pt[0] * scale * g.s, ty = y - g.b.top - g.pt[1] * scale * g.s;
+  $('#pages').style.transform = `translate(${tx}px,${ty}px) scale(${g.s})`;
+}
+function gEnd() {
+  if (!g) return; const G = g; g = null; const P = $('#pages'); P.style.transform = ''; P.style.willChange = '';
+  if (Math.abs(G.s - 1) > 0.01) setZoom(G.z0 * G.s, G.x, G.y, G.pt);
+  else { const st = $('#stage'), b = P.getBoundingClientRect(); st.scrollLeft += b.left + G.pt[0] * scale - G.x; st.scrollTop += b.top + G.pt[1] * scale - G.y; }
+}
 {
-  const st = $('#stage'); let d0 = 0, z0 = 1, mid = null;
+  const st = $('#stage'); let d0 = 0, raf = 0, last = null;
   const dist = ts => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
+  const mid = ts => [(ts[0].clientX + ts[1].clientX) / 2, (ts[0].clientY + ts[1].clientY) / 2];
   st.addEventListener('touchstart', e => {
-    if (e.touches.length === 2 && doc) { d0 = dist(e.touches); z0 = zoom; mid = [(e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2]; }
+    if (e.touches.length === 2 && doc && !drawMode) { d0 = dist(e.touches); last = null; const m = mid(e.touches); gStart(m[0], m[1]); }
   }, {passive: true});
   st.addEventListener('touchmove', e => {
     if (e.touches.length !== 2 || !d0) return; e.preventDefault();
-    const s = Math.max(0.5, Math.min(5, z0 * dist(e.touches) / d0)) / z0, P = $('#pages'), b = P.getBoundingClientRect();
-    P.style.transformOrigin = `${mid[0] - b.left}px ${mid[1] - b.top}px`; P.style.transform = `scale(${s})`;   // smooth while the fingers move
-    st.dataset.s = s;
+    last = [dist(e.touches) / d0, ...mid(e.touches)];
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; gMove(...last); });   // at most once per screen refresh
   }, {passive: false});
   const done = e => {
-    if (!d0 || (e.touches && e.touches.length >= 2)) return;
-    const s = +(st.dataset.s || 1); $('#pages').style.transform = ''; delete st.dataset.s; d0 = 0;
-    if (Math.abs(s - 1) > 0.02) setZoom(z0 * s, mid[0], mid[1]);
+    if (!d0 || e.touches.length >= 2) return; d0 = 0; cancelAnimationFrame(raf); raf = 0;
+    if (last) gMove(...last); last = null; gEnd();                              // never lose the last finger position
   };
   st.addEventListener('touchend', done); st.addEventListener('touchcancel', done);
-  st.addEventListener('wheel', e => { if (!e.ctrlKey || !doc) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); }, {passive: false});
-  // Safari on Mac/iPad with a trackpad sends gesture events instead
+  // ctrl + wheel, and two-finger pinch on a Mac trackpad (arrives as ctrl + wheel): finish 150 ms after the last step
+  let wt = 0, acc = 1;
+  st.addEventListener('wheel', e => {
+    if (!e.ctrlKey || !doc) return; e.preventDefault();
+    if (!g) { gStart(e.clientX, e.clientY); acc = 1; }
+    acc *= Math.exp(-e.deltaY / 150); gMove(acc, g.x, g.y);
+    clearTimeout(wt); wt = setTimeout(gEnd, 150);
+  }, {passive: false});
+  // Safari on iPhone/iPad: stop the browser from zooming the whole screen (buttons included)
   st.addEventListener('gesturestart', e => e.preventDefault());
+  st.addEventListener('gesturechange', e => e.preventDefault());
 }
 
 // ---------------------------------------------------------------- marks
