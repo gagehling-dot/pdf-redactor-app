@@ -33,7 +33,8 @@ export function makeDetector(R) {
   const isFirst = w => w.split('-').every(p => ALL_FIRST.has(cap(p)));
   // one part of a word is a known first name ("Jan", "JAN"; not "jan") (names.py _first_part)
   const firstPart = p => ALL_FIRST.has(p) || (p.length > 1 && p === p.toUpperCase() && p !== p.toLowerCase() && ALL_FIRST.has(cap(p)));
-  const LONE_NOT = S('lone_not');
+  const LONE_NOT = S('lone_not'), SIGN_NOT = S('sign_not');
+  const STREET_WORD_ONLY = new RegExp(X.STREET_WORD_ONLY.source, 'u');
   const grp = (rx, text, cat, src, g = 'name') => [...text.matchAll(rx)].filter(m => m.indices.groups && m.indices.groups[g])
     .map(m => [m.indices.groups[g][0], m.indices.groups[g][1], cat, src]);
 
@@ -87,12 +88,18 @@ export function makeDetector(R) {
   }
   function nameSpans(text) {
     const spans = [];
-    for (const [k, why] of [['TITLED', 'titled'], ['ACAD', 'academic'], ['REL', 'relation']])
+    for (const [k, why] of [['TITLED', 'titled'], ['ACAD', 'academic'], ['REL', 'relation'], ['JUDGE_AFTER', 'signature'], ['GEZ', 'signature']])
       for (const m of text.matchAll(X[k])) {
         if (/^(?:der|die|das|dem|den|des|einer|eines)\s/.test(m.groups.name)) continue;   // "die Ärztin der Ambulanz"
         const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (r) spans.push([r[0], r[1], 'Name', why]);
       }
     spans.push(...grp(X.BORN, text, 'Name', 'born'));
+    for (const m of text.matchAll(X.JUDGE_BEFORE)) {                 // "Brenner, Richterin am Amtsgericht" (names.py)
+      const w = m.groups.name, c = cap(w);
+      if (STOP.has(c) || TITLE.has(c) || REL.has(c) || SIGN_NOT.has(c) || towns.has(c) || w.length < 3
+          || /gerichts?$/i.test(w) || !nameWordOk(w)) continue;
+      spans.push([...m.indices.groups.name, 'Name', 'signature']);
+    }
     const firstlast = firstLastSpans(text);
     spans.push(...firstlast);
     for (const m of text.matchAll(X.ROLE_AFTER)) { const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (r) spans.push([r[0], r[1], 'Name', 'role']); }
@@ -124,9 +131,15 @@ export function makeDetector(R) {
   }
   function streetSpans(text) {      // leading words like "Anschrift lautet" are not part of the street
     return grp(X.STREET, text, 'Address', 'street').map(([s, e, c, w]) => {
-      for (;;) { const m = /^(\S+)\s+(?=\S)/.exec(text.slice(s, e)); if (!m || !STREET_LEAD.has(m[1])) break; s += m[0].length; }
+      for (;;) {
+        const m = /^(\S+)\s+(?=\S)/.exec(text.slice(s, e));
+        if (!m || !STREET_LEAD.has(m[1]) || /^(?:des|der)\s/.test(text.slice(s + m[0].length, e))) break;   // "Straße des 17. Juni"
+        s += m[0].length;
+      }
+      const rest = text.slice(s, e), first = rest.split(/\s/)[0];
+      if (/^\d/.test(first) || (STREET_WORD_ONLY.test(first) && !/^\S+\s+(?:des|der)\s/.test(rest))) return null;   // "Die Straße 3 mal"
       return [s, e, c, w];
-    });
+    }).filter(Boolean);
   }
   function placePlausible(name) {   // without the language model: lists and word endings only
     const parts = name.split(/[\s-]/), first = parts[0], last = parts[parts.length - 1];
@@ -147,7 +160,7 @@ export function makeDetector(R) {
     return out;
   }
   function placeSpans(text) {
-    const spans = [...streetSpans(text), ...grp(X.STREET_SIMPLE, text, 'Address', 'street'), ...grp(X.ZIPCITY, text, 'Place', 'zip')];
+    const spans = [...streetSpans(text), ...grp(X.STREET_SIMPLE, text, 'Address', 'street'), ...grp(X.STREET_NONUM, text, 'Address', 'street'), ...grp(X.ZIPCITY, text, 'Place', 'zip')];
     const bad = w => TITLE.has(w) || STOP.has(w);
     for (const m of text.matchAll(X.RESIDENCE)) {
       const base = m.indices.groups.rest[0];

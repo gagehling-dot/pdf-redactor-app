@@ -50,7 +50,7 @@ const T = {
 };
 // reasons shown next to each proposal (English text comes from the Mac rules, see rules.json "why")
 const WHY_DE = {'after Herr/Frau': 'nach Herr/Frau', 'after Dr./Prof.': 'nach Dr./Prof.', 'after a family word or role': 'nach Verwandtschaftswort oder Rolle',
-  'after geb./geborene': 'nach geb./geborene', 'known first name': 'bekannter Vorname', 'known first name + surname': 'bekannter Vorname + Nachname', 'name before (Tante) etc.': 'Name vor (Tante) o. ä.',
+  'after geb./geborene': 'nach geb./geborene', 'known first name': 'bekannter Vorname', 'name at a court signature (Richter/in, gez. ...)': 'Name bei einer Gerichtsunterschrift (Richter/in, gez. ...)', 'known first name + surname': 'bekannter Vorname + Nachname', 'name before (Tante) etc.': 'Name vor (Tante) o. ä.',
   'nickname (genannt ...)': 'Spitzname (genannt …)', 'initials': 'Initialen', 'surname, first name': 'Nachname, Vorname', 'after Name:/Vorname:': 'nach Name:/Vorname:',
   'street + house number': 'Straße + Hausnummer', 'after a postal code': 'nach einer Postleitzahl', 'after wohnt in / geboren in ...': 'nach wohnt in / geboren in …',
   'before angestellt / wohnhaft ...': 'vor angestellt / wohnhaft …', 'official list of German towns': 'amtliche Liste deutscher Gemeinden',
