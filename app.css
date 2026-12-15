@@ -44,7 +44,7 @@ select{font:inherit;padding:6px;border:1px solid var(--line);border-radius:8px;b
 .box.off{background:none;border:1px dashed #888}
 .box.pv{background:#000;border:none}
 .box.flash{outline:3px solid var(--acc)}
-.box.man{background:rgba(31,111,235,.25);border:1px solid var(--acc)}
+.box.man:not(.pv):not(.off){background:rgba(31,111,235,.25);border:1px solid var(--acc)}
 .box.pv{color:#fff;font-family:Helvetica,Arial,sans-serif;text-align:center;white-space:nowrap;overflow:hidden}
 .box.pv.white{background:#fff;color:#000;border:2px solid #000}
 .ov.drawing{touch-action:none;cursor:crosshair;outline:2px dashed var(--acc)}
