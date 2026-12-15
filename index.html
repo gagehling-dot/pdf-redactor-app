@@ -22,34 +22,43 @@
 <header>
   <b class="brand">PDF Redactor <span class="tag" data-t="test">test version</span></b>
   <span class="sp"></span>
-  <label class="btn primary" for="file" data-t="open">Open PDF</label>
+  <label class="btn primary" for="file"><span aria-hidden="true">📂</span> <span data-t="open">Open PDF</span></label>
   <input type="file" id="file" accept="application/pdf" hidden>
-  <button id="bSave" class="btn" disabled data-t="save">Save redacted PDF</button>
-  <button id="bSet" class="btn" data-t="settings">⚙ Settings</button>
+  <button id="bSave" class="btn hsave" disabled data-t="save">Save redacted PDF</button>
+  <button id="bSet" class="btn icon" aria-label="Settings"><span aria-hidden="true">⚙</span><span class="lbl" data-t="settingsw">Settings</span></button>
   <select id="lang" aria-label="Language"><option value="de">DE</option><option value="en">EN</option></select>
 </header>
-<div id="lock" data-t="lock">Everything stays on this device. Nothing is sent anywhere.</div>
+<div id="topbar"><progress id="prog" value="0" max="1" hidden></progress><span id="status"></span></div>
 <div id="err" hidden></div>
 <main id="main">
   <section id="viewer">
-    <div class="bar">
-      <button id="prev" class="btn small">&lsaquo;</button>
+    <div class="bar" id="vbar" hidden>
+      <button id="prev" class="btn small" aria-label="previous page">&lsaquo;</button>
       <span id="plabel"></span>
-      <button id="next" class="btn small">&rsaquo;</button>
+      <button id="next" class="btn small" aria-label="next page">&rsaquo;</button>
+      <span class="grpb"><button id="zout" class="btn small" aria-label="zoom out">−</button><button id="zfit" class="btn small" aria-label="fit width"><span id="zl">100 %</span></button><button id="zin" class="btn small" aria-label="zoom in">+</button></span>
       <button id="bDraw" class="btn small" disabled data-t="draw">✎ Draw box</button>
-      <button id="bUndo" class="btn small" disabled data-t="undo">↶ Undo</button>
-      <span class="sp"></span>
-      <label class="chk"><input type="checkbox" id="preview"> <span data-t="preview">preview as redacted</span></label>
+      <button id="bUndo" class="btn small" disabled aria-label="Undo">↶<span class="lbl" data-t="undow"> Undo</span></button>
+      <label class="chk"><input type="checkbox" id="preview"> <span data-t="preview">preview</span></label>
     </div>
     <div id="pagewarn" hidden></div>
     <div id="stage">
-      <div id="empty" data-t="empty">Open a PDF to start. Use invented test files only.</div>
-      <div id="pagewrap" hidden><canvas id="pc"></canvas><div id="ov"></div></div>
+      <div id="empty">
+        <div class="start">
+          <h1 data-t="starttitle">Black out personal data in a PDF</h1>
+          <label class="btn primary big" for="file"><span aria-hidden="true">📂</span> <span data-t="open">Open PDF</span></label>
+          <ol class="steps">
+            <li><b data-t="st1">Open</b><span data-t="st1d">a PDF from your files. It stays on this device.</span></li>
+            <li><b data-t="st2">Check</b><span data-t="st2d">the proposals. Add missing words with "Find a word" or draw a box.</span></li>
+            <li><b data-t="st3">Save</b><span data-t="st3d">the result and look through every page yourself.</span></li>
+          </ol>
+          <p class="hint" data-t="lock">Everything stays on this device. Nothing is sent anywhere.</p>
+        </div>
+      </div>
+      <div id="pages" hidden></div>
     </div>
   </section>
   <aside id="panel">
-    <div id="status" class="hint"></div>
-    <div class="bar2"><progress id="prog" value="0" max="1" hidden></progress></div>
     <h3 data-t="find">Find a word</h3>
     <div class="row"><input type="search" id="term" data-tp="termph" placeholder="Name, place …"><button id="bFind" class="btn" disabled data-t="go">Find</button></div>
     <h3 data-t="auto">Automatic detection</h3>
@@ -65,7 +74,9 @@
 <nav id="tabs">
   <button data-tab="viewer" class="act" data-t="tabpage">Page</button>
   <button data-tab="panel" data-t="tabfinds">Finds</button>
+  <button id="bSave2" class="save" disabled data-t="save2">Save</button>
 </nav>
+<div id="pop" hidden></div>
 <div id="modal" hidden><div class="card" id="card"></div></div>
 </body>
 </html>
