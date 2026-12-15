@@ -15,7 +15,10 @@ export function makeDetector(R) {
   const S = k => new Set(R[k]);
   const FIRST = S('first_names'), TITLE = S('title_words'), STOP = S('stop'), REL = S('rel_words'),
     COMMON = S('common_word_names'), NOTP = S('not_places'), REGIONS = S('regions'), STARTERS = S('place_starters'),
-    INIT_BL = S('initial_blacklist'), STREET_LEAD = S('street_lead');
+    INIT_BL = S('initial_blacklist'), STREET_LEAD = S('street_lead'), PARTICLES = S('particles'),
+    ALL_FIRST = new Set([...R.first_names, ...R.extra_first_names]), NAME_WORDS = S('name_words');
+  const UP = 'A-ZÀ-ÖØ-Þ\\u0100-\\u017F', LOW = 'a-zß-öø-ÿ\\u0100-\\u017F';
+  const NAME_TOKEN = new RegExp(`(?<![${W}-])[${UP}][${LOW}]+(?:-[${UP}][${LOW}]+)*(?![${W}-])`, 'gu');
   const G = k => new RegExp(R.rx[k].src, R.rx[k].flags + 'gud');
   const T = k => new RegExp(R.rx[k].src, R.rx[k].flags + 'u');
   const X = Object.fromEntries(Object.keys(R.rx).map(k => [k, G(k)]));
@@ -27,7 +30,7 @@ export function makeDetector(R) {
   for (const v of towns.values()) v.sort((a, b) => b.length - a.length);
   const translit = s => [...s].map(c => R.translit[c] ?? c).join('');
   const norm = s => translit(s.normalize('NFC').toLowerCase()).replace(/[-‐‑–'\s]+/g, '');
-  const isFirst = w => w.split('-').every(p => FIRST.has(cap(p)));
+  const isFirst = w => w.split('-').every(p => ALL_FIRST.has(cap(p)));
   const grp = (rx, text, cat, src, g = 'name') => [...text.matchAll(rx)].filter(m => m.indices.groups && m.indices.groups[g])
     .map(m => [m.indices.groups[g][0], m.indices.groups[g][1], cat, src]);
 
@@ -45,6 +48,39 @@ export function makeDetector(R) {
     const s = toks[i].index, e = toks[j - 1].index + toks[j - 1][0].length, cut = rstrip(t.slice(s, e), '.,;:)');
     return [start + s, start + s + cut.length];
   }
+  // known first name(s) + surname: "Jan Kowalski", "Anna Maria Schmidt", "Jan van der Berg" (names.py _first_last_spans)
+  function firstLastSpans(text) {
+    const out = [];
+    for (const m of text.matchAll(X.NAME_SEQ)) {
+      const s0 = m.indices.groups.seq[0], words = [...m.groups.seq.matchAll(/\S+/g)];
+      let k = 0;
+      while (k < words.length && words[k][0].split('-').every(p => ALL_FIRST.has(p))) k++;
+      if (k === words.length && k >= 2) k--;                     // "Jan Simon": the last one is the surname
+      if (k === 0 || k >= words.length) continue;
+      let j = k;
+      while (j < words.length - 1 && PARTICLES.has(words[j][0])) j++;
+      const last = words[j][0];
+      if (PARTICLES.has(last) || STOP.has(last) || TITLE.has(last)) continue;
+      const e = s0 + words[j].index + last.length;
+      if (WORDCH.test(text.slice(e, e + 1))) continue;
+      out.push([s0, e, 'Name', 'firstname']);
+    }
+    return out;
+  }
+  // phone only (the Mac has its language model instead): words the Mac model places among people's
+  // names; neighbouring name words and first names on one line become one find ("Dragan Petrović")
+  function nameWordSpans(text) {
+    const out = [], ok = w => w.split('-').every(p => NAME_WORDS.has(p) || ALL_FIRST.has(p));
+    let run = null;
+    for (const m of text.matchAll(NAME_TOKEN)) {
+      const w = m[0], isName = ok(w), strong = w.split('-').some(p => NAME_WORDS.has(p));
+      if (run && isName && /^[ \u00a0]$/.test(text.slice(run.e, m.index))) { run.e = m.index + w.length; run.strong ||= strong; continue; }
+      if (run && run.strong) out.push([run.s, run.e, 'Name', 'namelist']);
+      run = isName ? {s: m.index, e: m.index + w.length, strong} : null;
+    }
+    if (run && run.strong) out.push([run.s, run.e, 'Name', 'namelist']);
+    return out;
+  }
   function nameSpans(text) {
     const spans = [];
     for (const [k, why] of [['TITLED', 'titled'], ['ACAD', 'academic'], ['REL', 'relation']])
@@ -53,10 +89,8 @@ export function makeDetector(R) {
         const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (r) spans.push([r[0], r[1], 'Name', why]);
       }
     spans.push(...grp(X.BORN, text, 'Name', 'born'));
-    for (const m of text.matchAll(X.FIRSTLAST)) {
-      const last = m.groups.name.split(/\s+/).pop();
-      if (!STOP.has(last) && !TITLE.has(last)) spans.push([...m.indices.groups.name, 'Name', 'firstname']);
-    }
+    const firstlast = firstLastSpans(text);
+    spans.push(...firstlast);
     for (const m of text.matchAll(X.ROLE_AFTER)) { const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (r) spans.push([r[0], r[1], 'Name', 'role']); }
     for (const m of text.matchAll(X.NICK)) {
       const g = ['a', 'b', 'c'].find(k => m.groups[k]);
@@ -65,7 +99,8 @@ export function makeDetector(R) {
     for (const m of text.matchAll(X.SURNAME_FIRST)) {
       const last = m.groups.last, c = cap(last), endFirst = m.indices.groups.first[1];
       if (isFirst(m.groups.first) && !STOP.has(c) && !TITLE.has(c) && !REL.has(c) && !isFirst(last) && !towns.has(c)
-          && !/^\.\s*\d/.test(text.slice(endFirst)))                                     // "Jan. 2025" = January
+          && !/^\.\s*\d/.test(text.slice(endFirst))                                      // "Jan. 2025" = January
+          && !firstlast.some(([a, b]) => m.indices.groups.name[0] < b && m.indices.groups.name[1] > a))  // "Dragan Petrović, Agnieszka Nowak"
         spans.push([...m.indices.groups.name, 'Name', 'listname']);
     }
     for (const m of text.matchAll(X.NAME_LABEL))
@@ -159,7 +194,7 @@ export function makeDetector(R) {
     if (!wantN && !wantP) return res;
     const seen = new Map(), clean = texts.map(text => {
       const out = [];
-      for (let [s0, e0, cat, src] of merge([...(wantN ? nameSpans(text) : []), ...(wantP ? placeSpans(text) : [])])) {
+      for (let [s0, e0, cat, src] of merge([...(wantN ? [...nameSpans(text), ...nameWordSpans(text)] : []), ...(wantP ? placeSpans(text) : [])])) {
         while (e0 > s0 && '.,;:)('.includes(text[e0 - 1])) e0--;
         const t = text.slice(s0, e0).trim();
         if (t.length < 2 || /^\d+$/.test(t) || (cat !== 'Address' && !isUpper(t[0]))) continue;

@@ -54,7 +54,7 @@ const WHY_DE = {'after Herr/Frau': 'nach Herr/Frau', 'after Dr./Prof.': 'nach Dr
   'nickname (genannt ...)': 'Spitzname (genannt …)', 'initials': 'Initialen', 'surname, first name': 'Nachname, Vorname', 'after Name:/Vorname:': 'nach Name:/Vorname:',
   'street + house number': 'Straße + Hausnummer', 'after a postal code': 'nach einer Postleitzahl', 'after wohnt in / geboren in ...': 'nach wohnt in / geboren in …',
   'before angestellt / wohnhaft ...': 'vor angestellt / wohnhaft …', 'official list of German towns': 'amtliche Liste deutscher Gemeinden',
-  'same word found elsewhere in the file': 'dasselbe Wort an anderer Stelle der Datei gefunden', 'pattern': 'Muster', 'your search word': 'Ihr Suchwort'};
+  'same word found elsewhere in the file': 'dasselbe Wort an anderer Stelle der Datei gefunden', 'name list (from the language model)': 'Namensliste (aus dem Sprachmodell)', 'pattern': 'Muster', 'your search word': 'Ihr Suchwort'};
 let lang = (() => { try { return localStorage.getItem('lang') || (navigator.language.startsWith('de') ? 'de' : 'en'); } catch { return 'de'; } })();
 const t = k => (T[lang] && T[lang][k]) || T.en[k] || k;
 const why = w => lang === 'de' ? (WHY_DE[w] || w) : w;
