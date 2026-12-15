@@ -25,6 +25,7 @@
   <label class="btn primary" for="file" data-t="open">Open PDF</label>
   <input type="file" id="file" accept="application/pdf" hidden>
   <button id="bSave" class="btn" disabled data-t="save">Save redacted PDF</button>
+  <button id="bSet" class="btn" data-t="settings">⚙ Settings</button>
   <select id="lang" aria-label="Language"><option value="de">DE</option><option value="en">EN</option></select>
 </header>
 <div id="lock" data-t="lock">Everything stays on this device. Nothing is sent anywhere.</div>
@@ -35,6 +36,8 @@
       <button id="prev" class="btn small">&lsaquo;</button>
       <span id="plabel"></span>
       <button id="next" class="btn small">&rsaquo;</button>
+      <button id="bDraw" class="btn small" disabled data-t="draw">✎ Draw box</button>
+      <button id="bUndo" class="btn small" disabled data-t="undo">↶ Undo</button>
       <span class="sp"></span>
       <label class="chk"><input type="checkbox" id="preview"> <span data-t="preview">preview as redacted</span></label>
     </div>
@@ -53,6 +56,7 @@
     <div id="kinds"></div>
     <button id="bDetect" class="btn" disabled data-t="detect">Detect</button>
     <h3 data-t="marks">Marks</h3>
+    <label class="chk"><input type="checkbox" id="tags"> <span data-t="tags">write labels into the boxes</span></label>
     <div id="list" class="hint" data-t="nomarks">No marks yet.</div>
     <h3 data-t="times">Timings (this device)</h3>
     <div id="times" class="hint"></div>

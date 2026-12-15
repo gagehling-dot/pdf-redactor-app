@@ -35,19 +35,21 @@ export function makeDetector(R) {
   const firstPart = p => ALL_FIRST.has(p) || (p.length > 1 && p === p.toUpperCase() && p !== p.toLowerCase() && ALL_FIRST.has(cap(p)));
   const LONE_NOT = S('lone_not'), SIGN_NOT = S('sign_not');
   const STREET_WORD_ONLY = new RegExp(X.STREET_WORD_ONLY.source, 'u');
+  const STREET_TAIL = new RegExp(X.STREET_TAIL.source, 'u');
   const grp = (rx, text, cat, src, g = 'name') => [...text.matchAll(rx)].filter(m => m.indices.groups && m.indices.groups[g])
     .map(m => [m.indices.groups[g][0], m.indices.groups[g][1], cat, src]);
 
-  function merge(spans) {          // keep the longest of overlapping spans (ties: the first)
+  function merge(spans) {          // drop spans lying completely inside a longer one (names.py merge); partly overlapping ones stay
     const kept = [];
     for (const s of [...spans].sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]) || a[0] - b[0]))
-      if (!kept.some(k => s[0] < k[1] && s[1] > k[0])) kept.push(s);
+      if (!kept.some(k => k[0] <= s[0] && s[1] <= k[1])) kept.push(s);
     return kept.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   }
   function stripTitles(t, start) {
     const toks = [...t.matchAll(/\S+/g)]; let i = 0, j = toks.length;
     while (i < j && TITLE.has(rstrip(toks[i][0], '.'))) i++;
-    while (j > i && (STOP.has(rstrip(toks[j - 1][0], '.,;:')) || TITLE.has(rstrip(toks[j - 1][0], '.,;:')))) j--;
+    while (j > i && (STOP.has(rstrip(toks[j - 1][0], '.,;:')) || TITLE.has(rstrip(toks[j - 1][0], '.,;:'))
+                     || (j - 1 > i && STREET_TAIL.test(rstrip(toks[j - 1][0], '.,;:'))))) j--;   // "Herr Thanh Nguyen Kastanienweg 9 a"
     if (i >= j) return null;
     const s = toks[i].index, e = toks[j - 1].index + toks[j - 1][0].length, cut = rstrip(t.slice(s, e), '.,;:)');
     return [start + s, start + s + cut.length];
@@ -63,6 +65,7 @@ export function makeDetector(R) {
       if (k === 0 || k >= words.length) continue;
       let j = k;
       while (j < words.length - 1 && PARTICLES.has(words[j][0])) j++;
+      if (STREET_TAIL.test(rstrip(words[j][0], '.,;:'))) { if (j < 2) continue; j--; }   // "Thanh Nguyen Kastanienweg 9 a"
       const last = words[j][0];
       if (PARTICLES.has(last) || STOP.has(cap(last)) || TITLE.has(cap(last)) || last.length < 2) continue;
       const e = s0 + words[j].index + last.length;

@@ -30,6 +30,8 @@ export async function pageSizes(doc) {
   return out;
 }
 
+const MEASURE = (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(8, 8) : document.createElement('canvas')).getContext('2d');
+
 // words of a page made on a computer, in page points; null if the page has (almost) no text = a scan
 export async function readTextLayer(doc, i) {
   const page = await doc.getPage(i + 1), vp = page.getViewport({scale: 1}), tc = await page.getTextContent();
@@ -40,9 +42,16 @@ export async function readTextLayer(doc, i) {
     const x = m[4], y = m[5], fh = Math.hypot(m[2], m[3]) || it.height || 10;
     if (lastY !== null && Math.abs(y - lastY) > fh * 0.5) line++;
     lastY = y;
-    const cw = it.str.length ? it.width / it.str.length : 0;       // approximate: same width per character
+    // where does each word start inside the text piece? pdf.js only gives the width of the whole piece, so the
+    // letters are measured with a similar font and scaled to that width; a margin covers what is left over
+    // (an earlier version assumed equal letter widths and could leave the first letter of a word visible)
+    const fam = (tc.styles[it.fontName] || {}).fontFamily || 'sans-serif';
+    MEASURE.font = `100px ${fam}`;
+    const full = MEASURE.measureText(it.str).width || 1, f = it.width / full, pad = fh * 0.3 + 1;
+    const at = n => x + MEASURE.measureText(it.str.slice(0, n)).width * f;
     const re = /\S+/g; let mm;
-    while ((mm = re.exec(it.str))) words.push({t: mm[0], b: [x + mm.index * cw, y - fh * 0.85, x + (mm.index + mm[0].length) * cw, y + fh * 0.2], line});
+    while ((mm = re.exec(it.str)))
+      words.push({t: mm[0], b: [at(mm.index) - pad, y - fh * 0.95, at(mm.index + mm[0].length) + pad, y + fh * 0.25], line});
     if (it.hasEOL) line++;
   }
   return words.map(w => w.t).join('').length < 20 ? null : words;
