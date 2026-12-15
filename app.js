@@ -50,7 +50,7 @@ const T = {
     autodone: 'proposal(s) found automatically. Please check them.', pmoff: 'Do not black out', pmon: 'Black out again',
     pmnever: '⊘ Never propose this word', pmdel: '✕ Delete this box', pmlist: 'Show in the list',
     share: 'Share / save to Files', sharehint: 'Opens your device\'s own menu. You choose where the file goes.',
-    tickall: 'tick all', kmanual: 'Drawn areas', ksearch: 'Your search words'},
+    tickall: 'tick all', newver: 'New version ready: tap to restart', version: 'Version', kmanual: 'Drawn areas', ksearch: 'Your search words'},
   de: {test: 'Testversion', open: 'PDF öffnen', save: 'Geschwärzte PDF speichern', lock: 'Alles bleibt auf diesem Gerät. Nichts wird gesendet.',
     preview: 'Vorschau', empty: 'Öffnen Sie eine PDF. Nur erfundene Testdateien verwenden.', find: 'Wort suchen', termph: 'Name, Ort …',
     go: 'Suchen', auto: 'Automatische Erkennung', detect: 'Erkennen', marks: 'Markierungen', nomarks: 'Noch keine Markierungen.', times: 'Zeiten (dieses Gerät)',
@@ -92,7 +92,7 @@ const T = {
     autodone: 'Vorschläge automatisch gefunden. Bitte prüfen.', pmoff: 'Nicht schwärzen', pmon: 'Wieder schwärzen',
     pmnever: '⊘ Dieses Wort nie vorschlagen', pmdel: '✕ Diesen Kasten löschen', pmlist: 'In der Liste zeigen',
     share: 'Teilen / In Dateien sichern', sharehint: 'Öffnet das Menü Ihres Geräts. Sie wählen, wohin die Datei geht.',
-    tickall: 'alle anhaken', kmanual: 'Gezeichnete Bereiche', ksearch: 'Ihre Suchwörter'},
+    tickall: 'alle anhaken', newver: 'Neue Version bereit: tippen zum Neustarten', version: 'Version', kmanual: 'Gezeichnete Bereiche', ksearch: 'Ihre Suchwörter'},
 };
 // reasons shown next to each proposal (English text comes from the Mac rules, see rules.json "why")
 const WHY_DE = {'after Herr/Frau': 'nach Herr/Frau', 'after Dr./Prof.': 'nach Dr./Prof.', 'after a family word or role': 'nach Verwandtschaftswort oder Rolle',
@@ -692,5 +692,24 @@ try { D = makeDetector(await (await fetch('data/rules.json')).json()); } catch (
 applyLang(); renderTimes(); updUndo(); idleBar();
 // Keep the program files on the device for offline use (not on the Mac test server, where files change often;
 // add ?sw to test it there). Documents never pass through this.
-if ('serviceWorker' in navigator && (location.hostname !== '127.0.0.1' || location.search.includes('sw')))
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && (location.hostname !== '127.0.0.1' || location.search.includes('sw'))) {
+  // Look for a newer version every time the app is opened or comes back to the screen. When it has
+  // been downloaded, restart straight away if no file is open, otherwise offer it in the status bar.
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) { had = true; showVersion(); return; }
+    if (!doc) { location.reload(); return; }
+    $('#status').innerHTML = `<button class="btn" id="bNew">${esc(t('newver'))}</button>`; idleBar();
+    $('#bNew').onclick = () => location.reload();
+  });
+}
+// version number on the start screen, so the user can see which version the phone is running
+function showVersion() {
+  if (!window.caches) return;
+  caches.keys().then(k => { const v = k.find(x => x.startsWith('redactor-')); if (v) $('#ver').textContent = `${t('version')} ${v.slice(9, 17)}`; }).catch(() => {});
+}
+showVersion();
