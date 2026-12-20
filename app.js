@@ -28,6 +28,10 @@ const T = {
     dates: 'Dates', phones: 'Phone numbers', emails: 'E-mail addresses', iban: 'IBAN / bank account', plz: 'Postal codes (5 digits)',
     cases: 'Case numbers (Az., Geschäftszeichen, Ihr Zeichen)', insurance: 'Insurance numbers', refs: 'Numbers after a label (Referenz:, Kunden-Nr. …)',
     ids: 'ID / pension insurance numbers', plates: 'Number plates', ages: 'Ages', years: 'Years on their own',
+    tapw: '👆 Tap words', tapping: '✓ Done tapping', taphint: 'Tap a word to black it out. Tap its box again to switch it off.',
+    tapdone: 'blacked out. "Finds" offers to black it out everywhere in this file.', evw: 'black out everywhere in this file',
+    estsize: 'Expected file size', estwork: 'working it out …', about: 'about', orig: 'original file', esterr: 'cannot be worked out',
+    totop: '↑ Back to top',
     draw: '✎ Draw', drawing: '✓ Done drawing', undo: '↶ Undo', drawn: 'Drawn areas', drawnone: 'drawn area', del: 'Remove',
     drawhint: 'Drag a box over the area to cover (signature, stamp, photo). Tap "Drawing" again to stop.',
     tags: 'write labels into the boxes, e.g. [Person A], [Ort 1]', tagedit: 'Label for this group (empty = plain box):',
@@ -70,6 +74,10 @@ const T = {
     dates: 'Datumsangaben', phones: 'Telefonnummern', emails: 'E-Mail-Adressen', iban: 'IBAN / Bankverbindung', plz: 'Postleitzahlen (5 Ziffern)',
     cases: 'Aktenzeichen, Geschäftszeichen, Ihr Zeichen', insurance: 'Versichertennummern', refs: 'Nummern nach einer Bezeichnung (Referenz:, Kunden-Nr. …)',
     ids: 'Ausweis- / Rentenversicherungsnummern', plates: 'Kfz-Kennzeichen', ages: 'Altersangaben', years: 'Jahreszahlen allein',
+    tapw: '👆 Wörter antippen', tapping: '✓ Fertig', taphint: 'Ein Wort antippen, um es zu schwärzen. Das Kästchen erneut antippen schaltet es aus.',
+    tapdone: 'geschwärzt. Unter „Funde“ lässt es sich überall in dieser Datei schwärzen.', evw: 'überall in dieser Datei schwärzen',
+    estsize: 'Voraussichtliche Dateigröße', estwork: 'wird ermittelt …', about: 'etwa', orig: 'Originaldatei', esterr: 'lässt sich nicht ermitteln',
+    totop: '↑ Nach oben',
     draw: '✎ Zeichnen', drawing: '✓ Fertig', undo: '↶ Rückgängig', drawn: 'Gezeichnete Bereiche', drawnone: 'gezeichneter Bereich', del: 'Entfernen',
     drawhint: 'Ziehen Sie einen Kasten über den Bereich, der verdeckt werden soll (Unterschrift, Stempel, Foto). Zum Beenden „Zeichnen“ erneut antippen.',
     tags: 'Platzhalter in die Kästen schreiben, z. B. [Person A], [Ort 1]', tagedit: 'Platzhalter für diese Gruppe (leer = einfacher Kasten):',
@@ -100,7 +108,7 @@ const WHY_DE = {'after Herr/Frau': 'nach Herr/Frau', 'after Dr./Prof.': 'nach Dr
   'nickname (genannt ...)': 'Spitzname (genannt …)', 'initials': 'Initialen', 'surname, first name': 'Nachname, Vorname', 'after Name:/Vorname:': 'nach Name:/Vorname:',
   'street + house number': 'Straße + Hausnummer', 'after a postal code': 'nach einer Postleitzahl', 'after wohnt in / geboren in ...': 'nach wohnt in / geboren in …',
   'before angestellt / wohnhaft ...': 'vor angestellt / wohnhaft …', 'official list of German towns': 'amtliche Liste deutscher Gemeinden',
-  'same word found elsewhere in the file': 'dasselbe Wort an anderer Stelle der Datei gefunden', 'name list (from the language model)': 'Namensliste (aus dem Sprachmodell)', 'pattern': 'Muster', 'your search word': 'Ihr Suchwort', 'drawn by hand': 'von Hand gezeichnet'};
+  'same word found elsewhere in the file': 'dasselbe Wort an anderer Stelle der Datei gefunden', 'name list (from the language model)': 'Namensliste (aus dem Sprachmodell)', 'pattern': 'Muster', 'your search word': 'Ihr Suchwort', 'drawn by hand': 'von Hand gezeichnet', 'you tapped this word': 'von Ihnen angetippt'};
 let lang = (() => { try { return localStorage.getItem('lang') || (navigator.language.startsWith('de') ? 'de' : 'en'); } catch { return 'de'; } })();
 // Settings live on this device (localStorage), every value checked. Never document content: only the
 // tick defaults, label/box style, black-and-white threshold and the "never propose" everyday words.
@@ -123,7 +131,7 @@ function applyLang() {
   document.documentElement.lang = lang; $('#lang').value = lang;
   document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
   document.querySelectorAll('[data-tp]').forEach(e => { e.placeholder = t(e.dataset.tp); });
-  $('#bDraw').textContent = t(drawMode ? 'drawing' : 'draw');
+  $('#bDraw').textContent = t(drawMode ? 'drawing' : 'draw'); $('#bTap').textContent = t(tapMode ? 'tapping' : 'tapw');
   renderKinds(); renderList(); renderTimes(); if (doc) updInfo();
 }
 
@@ -137,8 +145,9 @@ window.addEventListener('unhandledrejection', e => showError((e.reason && (e.rea
 
 // ---------------------------------------------------------------- state (memory only)
 let D = null;                     // detector made from data/rules.json
+let origBytes = 0;                // size of the opened file (for the size line in the save dialog)
 let doc = null, pages = [], cur = 0, scale = 1, hits = [], nid = 1, ocrBusy = false, ticks = null;
-let undoStack = [], drawMode = false;
+let undoStack = [], drawMode = false, tapMode = false;
 const tags = new Map(), tagEdited = new Set();     // label per value ("kowalski" -> "[Person A]"); exists only in this page
 // undo: remember the marks before every change (up to 60 steps)
 function remember() { undoStack.push({hits: hits.map(h => ({...h})), tags: new Map(tags), edited: new Set(tagEdited)}); if (undoStack.length > 60) undoStack.shift(); updUndo(); }
@@ -157,7 +166,8 @@ $('#file').onchange = async e => {
   if (doc) { closePdf(doc); doc = null; }
   try {
     const t0 = performance.now();
-    doc = await openPdf(new Uint8Array(await f.arrayBuffer()));
+    const raw = new Uint8Array(await f.arrayBuffer()); origBytes = raw.length;
+    doc = await openPdf(raw);
     pages = (await pageSizes(doc)).map(s => ({...s, words: [], text: '', map: [], kind: 'text', ocr: 'no'}));
     times.open = performance.now() - t0;
     const t1 = performance.now();
@@ -168,7 +178,7 @@ $('#file').onchange = async e => {
     times.text = performance.now() - t1;
   } catch (err) { status(''); showError(err.message || err); return; }
   $('#empty').hidden = true; $('#pages').hidden = false; $('#vbar').hidden = false;
-  for (const id of ['bSave', 'bSave2', 'bFind', 'bDetect', 'bDraw']) $('#' + id).disabled = false;
+  for (const id of ['bSave', 'bSave2', 'bFind', 'bDetect', 'bDraw', 'bTap']) $('#' + id).disabled = false;
   cur = 0; zoom = 1; buildPages(); $('#stage').scrollTop = 0; renderTimes();
   runDetect(true);                                    // proposals right away (pages made on a computer)
   if (pages.some(p => p.kind === 'scan')) runOcr();
@@ -212,7 +222,7 @@ function buildPages() {
   if (obs) obs.disconnect();
   obs = new IntersectionObserver(es => {
     for (const e of es) { const i = +e.target.dataset.i; if (e.isIntersecting) near.add(i); else near.delete(i); }
-    drawNear();
+    drawNear(); if (tapMode) renderOv();          // tappable words only on pages near the screen
   }, {root: $('#stage'), rootMargin: '800px 0px'});
   views = pages.map((p, i) => {
     const el = document.createElement('div'); el.className = 'pg'; el.dataset.i = i;
@@ -271,6 +281,12 @@ async function showPage(i) {          // scroll to a page
 function renderOv(flash) {
   const pv = $('#preview').checked, z = scale;
   views.forEach(v => { v.ov.innerHTML = ''; v.ov.classList.toggle('drawing', drawMode); });
+  if (tapMode && !pv) for (const i of near) for (const w of pages[i].words) {     // words that can be tapped (under the boxes)
+    const d = document.createElement('div'); d.className = 'w';
+    d.style.cssText = `left:${w.b[0] * z}px;top:${w.b[1] * z}px;width:${(w.b[2] - w.b[0]) * z}px;height:${(w.b[3] - w.b[1]) * z}px`;
+    d.onclick = e => { e.stopPropagation(); tapWord(i, w, e.shiftKey); };
+    views[i].ov.appendChild(d);
+  }
   for (const h of hits) {
     const v = views[h.page]; if (!v || (pv && !h.on)) continue;
     const tag = pv ? boxTag(h) : '';
@@ -319,12 +335,40 @@ function neverPropose(text, arr) {
   box.addEventListener('pointerup', end); box.addEventListener('pointercancel', () => { start = null; renderOv(); });
 }
 function setDraw(on) {
+  if (on && tapMode) setTap(false);
   drawMode = on; $('#bDraw').classList.toggle('primary', on); $('#bDraw').textContent = t(on ? 'drawing' : 'draw');
   if (on) { $('#preview').checked = false; status(t('drawhint')); } else status('');
   renderOv();
 }
 $('#bDraw').onclick = () => setDraw(!drawMode);
+// tapping words (text pages and scanned pages once read): one tap = a box a little larger than the word
+function setTap(on) {
+  if (on && drawMode) setDraw(false);
+  tapMode = on; $('#bTap').classList.toggle('primary', on); $('#bTap').textContent = t(on ? 'tapping' : 'tapw');
+  if (on) { $('#preview').checked = false; status(t('taphint')); } else status('');
+  renderOv();
+}
+$('#bTap').onclick = () => setTap(!tapMode);
+const bareWord = s => String(s || '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+function tapWord(i, w, all) {
+  const word = bareWord(w.t);
+  if (all && word) { everywhere(word); return; }                       // Shift+tap (tablet keyboard)
+  const p = pages[i], pad = Math.max(1, 0.15 * (w.b[3] - w.b[1]));
+  const r = [Math.max(0, w.b[0] - pad), Math.max(0, w.b[1] - pad), Math.min(p.w, w.b[2] + pad), Math.min(p.h, w.b[3] + pad)];
+  const key = i + ':' + r.map(v => v.toFixed(1)).join(',');
+  if (hits.some(h => h.key === key)) return;
+  remember();
+  hits.push({id: nid++, key, page: i, rects: [r], text: word, kind: 'search', src: 'tap', why: 'you tapped this word', on: true, ctx: word ? '[[' + word + ']]' : ''});
+  renderList(); renderOv();
+  if (word) status(`„${word}“ ${t('tapdone')}`);
+}
+// the same word on every page (spellings like Müller / Mueller), like "Find a word"; the tapped box then goes
+function everywhere(word, tapped) {
+  const n = find(word, true);
+  if (n && tapped && hits.includes(tapped)) { hits = hits.filter(h => h !== tapped); renderList(); renderOv(); }
+}
 $('#bUndo').onclick = undo;
+$('#bTop').onclick = () => $('#panel').scrollTo({top: 0});
 window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); } });
 $('#prev').onclick = () => showPage(cur - 1); $('#next').onclick = () => showPage(cur + 1);
 $('#preview').onchange = () => renderOv();
@@ -402,14 +446,15 @@ function addHit(list, i, s, e, kind, w, common) {
 }
 
 $('#bFind').onclick = find; $('#term').onkeydown = e => { if (e.key === 'Enter') find(); };
-function find() {
-  const term = $('#term').value.trim(); if (!term || !doc) return;
+function find(word, stay) {
+  const term = (typeof word === 'string' ? word : $('#term').value).trim(); if (!term || !doc) return 0;
   const rx = D.termRegex(term), list = [];
   pages.forEach((p, i) => { for (const m of p.text.matchAll(rx)) addHit(list, i, m.index, m.index + m[0].length, 'search', 'your search word'); });
   if (list.length) remember();
   hits.push(...list); renderList(); renderOv();
   status(list.length ? `„${term}“: ${list.length} ${t('hits')}` : t('none'));
-  if (list.length) showPage(list[0].page);
+  if (list.length && !stay) showPage(list[0].page);
+  return list.length;
 }
 
 // ---------------------------------------------------------------- automatic detection (same rules as the Mac, without the language model)
@@ -517,9 +562,11 @@ function groupEl(gk, arr) {
     it.innerHTML = `<input type="checkbox" ${h.on ? 'checked' : ''}><span class="p">${lang === 'de' ? 'S.' : 'p.'}${h.page + 1}</span><span class="c">`
       + (man ? esc(t('drawnone')) : esc(h.ctx).replace('[[', '<b>').replace(']]', '</b>'))
       + `<i class="why">${esc(why(h.why))}</i>${h.common ? `<i class="bad"> (${esc(t('common'))})</i>` : ''}</span>`
-      + (man ? `<button class="del" title="${esc(t('del'))}">✕</button>` : '');
+      + (man ? `<button class="del" title="${esc(t('del'))}">✕</button>` : '')
+      + (h.src === 'tap' && h.text ? `<button class="evw btn small">${esc(t('evw'))}</button>` : '');
     it.querySelector('input').onclick = e => e.stopPropagation();
     it.querySelector('input').onchange = e => { remember(); h.on = e.target.checked; renderList(); renderOv(); };
+    if (h.src === 'tap' && h.text) it.querySelector('.evw').onclick = e => { e.stopPropagation(); everywhere(h.text, h); };
     if (man) it.querySelector('.del').onclick = e => { e.stopPropagation(); remember(); hits = hits.filter(x => x !== h); renderList(); renderOv(); };
     it.onclick = async () => {
       setTab('viewer'); await showPage(h.page); renderOv(h.id);
@@ -541,11 +588,27 @@ $('#bSave').onclick = () => {
     <label class="chk"><input type="radio" name="look" value="gray" checked> ${esc(t('lgray'))}</label>
     <label class="chk"><input type="radio" name="look" value="bw"> <span>${esc(t('lbw'))}<br><span class="hint">${esc(t('lbwhint'))}</span></span></label>
     <label class="chk"><input type="radio" name="look" value="color"> ${esc(t('lcolor'))}</label>
+    <p class="hint">${esc(t('estsize'))}: <b id="est">${esc(t('estwork'))}</b></p>
     <div class="btns"><button class="btn" id="mx">${esc(t('cancel'))}</button><button class="btn primary" id="mgo">${esc(t('go2'))}</button></div>`;
   $('#modal').hidden = false;
-  $('#mx').onclick = () => { $('#modal').hidden = true; };
-  $('#mgo').onclick = () => { const look = document.querySelector('input[name=look]:checked').value; $('#modal').hidden = true; saveAs(marked, look); };
+  $('#mx').onclick = () => { estN++; $('#modal').hidden = true; };
+  document.querySelectorAll('#card input[name=look]').forEach(r => r.onchange = () => estimate(marked)); estimate(marked);
+  $('#mgo').onclick = () => { estN++; const look = document.querySelector('input[name=look]:checked').value; $('#modal').hidden = true; saveAs(marked, look); };
 };
+// expected size: up to 3 pages spread over the file are made exactly as when saving, the rest is extrapolated
+const fmtSize = b => b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : (b / 1e6).toLocaleString(lang, {maximumFractionDigits: b < 1e7 ? 1 : 0}) + ' MB';
+let estN = 0;
+async function estimate(marked) {
+  const n = ++estN, el = () => n === estN && $('#est'), look = document.querySelector('#card input[name=look]:checked').value;
+  if (el()) el().textContent = t('estwork');
+  try {
+    const step = Math.max(1, Math.floor(pages.length / 3)), picks = pages.map((p, i) => i).filter(i => i % step === 0).slice(0, 3);
+    const out = await PDFLib.PDFDocument.create({updateMetadata: false});
+    for (const i of picks) { if (n !== estN) return; await resultPage(out, i, marked, look); }
+    const bytes = (await out.save({useObjectStreams: true})).length * pages.length / picks.length;
+    if (el()) el().textContent = `${t('about')} ${fmtSize(bytes)} (${t('orig')}: ${fmtSize(origBytes)})`;
+  } catch (err) { if (el()) el().textContent = t('esterr'); }
+}
 // 1 bit per pixel, lossless (like a fax), as on the Mac: grey values above the threshold become white
 function embedBw(out, c, th) {
   const {width: w, height: h} = c, px = c.getContext('2d').getImageData(0, 0, w, h).data, row = Math.ceil(w / 8), bits = new Uint8Array(row * h);
@@ -560,39 +623,42 @@ function toGrey(c) {
   for (let i = 0; i < d.length; i += 4) { const v = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; d[i] = d[i + 1] = d[i + 2] = v; }
   ctx.putImageData(im, 0, 0);
 }
+async function resultPage(out, i, marked, look) {      // one page of the result: a picture with the boxes painted in
+  const {canvas: c, k} = await renderPage(doc, i, (look === 'bw' ? 300 : 200) / 72), ctx = c.getContext('2d');
+  if (look === 'gray') toGrey(c);
+  const white = SET.box_style === 'white';
+  for (const h of marked) if (h.page === i) {
+    const tag = boxTag(h);
+    for (const r of h.rects) {
+      const b = [r[0] * k - 3, r[1] * k - 3, (r[2] - r[0]) * k + 6, (r[3] - r[1]) * k + 6];
+      ctx.fillStyle = white ? '#fff' : '#000'; ctx.fillRect(...b);
+      if (white) { ctx.lineWidth = Math.max(2, Math.round(k * 0.8)); ctx.strokeStyle = '#000'; ctx.strokeRect(...b); }
+      const pt = tag ? fitPt(tag, r[2] - r[0], r[3] - r[1]) : 0;
+      if (pt) {
+        ctx.fillStyle = white ? '#000' : '#fff'; ctx.font = `${pt * k}px Helvetica, Arial, sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(tag, b[0] + b[2] / 2, b[1] + b[3] / 2);
+      }
+    }
+  }
+  const pg = out.addPage([pages[i].w, pages[i].h]);
+  if (look === 'bw') {
+    const ref = embedBw(out, c, SET.bw_threshold), name = pg.node.newXObject('Im', ref);
+    freeCanvas(c);
+    pg.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(pages[i].w, 0, 0, pages[i].h, 0, 0), PDFLib.drawObject(name), PDFLib.popGraphicsState());
+  } else {
+    const jpg = new Uint8Array(await (await new Promise(res => c.toBlob(res, 'image/jpeg', 0.8))).arrayBuffer());
+    freeCanvas(c);                            // free the memory of the picture
+    const img = await out.embedJpg(jpg);
+    pg.drawImage(img, {x: 0, y: 0, width: pages[i].w, height: pages[i].h});
+  }
+}
 async function saveAs(marked, look) {
   try {
     const {PDFDocument} = PDFLib, out = await PDFDocument.create({updateMetadata: false}), t0 = performance.now();
     $('#prog').hidden = false; $('#prog').max = pages.length;
     for (let i = 0; i < pages.length; i++) {
       status(`${t('saving')} ${i + 1} ${t('of')} ${pages.length}`); $('#prog').value = i;
-      const {canvas: c, k} = await renderPage(doc, i, (look === 'bw' ? 300 : 200) / 72), ctx = c.getContext('2d');
-      if (look === 'gray') toGrey(c);
-      const white = SET.box_style === 'white';
-      for (const h of marked) if (h.page === i) {
-        const tag = boxTag(h);
-        for (const r of h.rects) {
-          const b = [r[0] * k - 3, r[1] * k - 3, (r[2] - r[0]) * k + 6, (r[3] - r[1]) * k + 6];
-          ctx.fillStyle = white ? '#fff' : '#000'; ctx.fillRect(...b);
-          if (white) { ctx.lineWidth = Math.max(2, Math.round(k * 0.8)); ctx.strokeStyle = '#000'; ctx.strokeRect(...b); }
-          const pt = tag ? fitPt(tag, r[2] - r[0], r[3] - r[1]) : 0;
-          if (pt) {
-            ctx.fillStyle = white ? '#000' : '#fff'; ctx.font = `${pt * k}px Helvetica, Arial, sans-serif`;
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(tag, b[0] + b[2] / 2, b[1] + b[3] / 2);
-          }
-        }
-      }
-      const pg = out.addPage([pages[i].w, pages[i].h]);
-      if (look === 'bw') {
-        const ref = embedBw(out, c, SET.bw_threshold), name = pg.node.newXObject('Im', ref);
-        freeCanvas(c);
-        pg.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(pages[i].w, 0, 0, pages[i].h, 0, 0), PDFLib.drawObject(name), PDFLib.popGraphicsState());
-      } else {
-        const jpg = new Uint8Array(await (await new Promise(res => c.toBlob(res, 'image/jpeg', 0.8))).arrayBuffer());
-        freeCanvas(c);                            // free the memory of the picture
-        const img = await out.embedJpg(jpg);
-        pg.drawImage(img, {x: 0, y: 0, width: pages[i].w, height: pages[i].h});
-      }
+      await resultPage(out, i, marked, look);
     }
     const result = await out.save({useObjectStreams: true});
     times.save = performance.now() - t0;
@@ -626,7 +692,7 @@ function showResult(result, leftover, unread, drawn, tagged) {
     ${drawn ? `<p class="hint">${esc(t('drawnnot'))}</p>` : ''}
     ${tagged ? `<p class="hint">${esc(t('tagkey'))}</p>` : ''}
     <div class="warn"><b>${esc(t('review'))}</b></div>
-    <p class="hint">${esc(t('size'))}: ${(result.length / 1e6).toFixed(2)} MB</p>
+    <p class="hint">${esc(t('size'))}: <b>${fmtSize(result.length)}</b> (${esc(t('orig'))}: ${fmtSize(origBytes)})</p>
     <div class="btns"><button class="btn" id="mx">${esc(t('close'))}</button><a class="btn${canShare ? '' : ' primary'}" id="dl" href="${url}" download="${name}">${esc(t('download'))}</a>${canShare ? `<button class="btn primary" id="sh">${esc(t('share'))}</button>` : ''}</div>
     ${canShare ? `<p class="hint">${esc(t('sharehint'))}</p>` : ''}`;
   $('#modal').hidden = false;

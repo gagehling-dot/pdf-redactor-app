@@ -49,6 +49,10 @@ select{font:inherit;padding:6px;border:1px solid var(--line);border-radius:8px;b
 .box.pv.white{background:#fff;color:#000;border:2px solid #000}
 .ov.drawing{touch-action:none;cursor:crosshair;outline:2px dashed var(--acc)}
 .box.tmp{pointer-events:none}
+.ov .w{position:absolute;border:1px solid rgba(31,111,235,.4);border-radius:2px;cursor:pointer}
+.ov .w:active{background:rgba(31,111,235,.25)}
+.it .evw{flex-basis:100%;margin:4px 0 0 42px;font-size:13px;min-height:32px}.it{flex-wrap:wrap}
+.totop{text-align:center;margin:18px 0 8px}
 .gh .tag{font:inherit;font-size:12px;font-weight:600;background:#222;color:#fff;border:none;border-radius:4px;padding:2px 6px}
 .gh .nev,.it .del{font:inherit;font-size:14px;background:none;border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--mut)}
 .sh{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:14px 0 4px}
