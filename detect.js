@@ -218,7 +218,9 @@ export function makeDetector(R) {
         const v = m.indices.groups && 'v' in m.indices.groups ? m.indices.groups.v : [m.index, m.index + m[0].length];
         if (v && v[1] > v[0] && !spans.some(([a, b]) => v[0] >= a && v[1] <= b)) spans.push(v);
       }
-      for (const [s, e] of spans.sort((a, b) => a[0] - b[0])) res[p].push({s, e, kind: d.key, src: 'pattern', why: 'pattern'});
+      // a shorter find inside a longer one (any order the rules found them) is dropped, as on the Mac
+      const keep = spans.filter(([a, b]) => !spans.some(([c, e]) => c <= a && b <= e && (c !== a || e !== b)));
+      for (const [s, e] of keep.sort((a, b) => a[0] - b[0])) res[p].push({s, e, kind: d.key, src: 'pattern', why: 'pattern'});
     });
     const wantN = kinds.includes('names'), wantP = kinds.includes('places');
     if (!wantN && !wantP) return res;
