@@ -17,6 +17,8 @@ const T = {
     tOpen: 'open file', tText: 'read text', tOcr: 'text recognition', tPerPage: 'per scanned page', tDetect: 'detection',
     tSave: 'save', tCheck: 'check after saving', saving: 'Saving page', checking: 'Checking the result: reading marked pages again',
     created: 'Redacted PDF created', passed: 'Automatic check passed', problems: 'Automatic check FOUND PROBLEMS',
+    same: 'Same person as', sameone: 'Same person as one of these?', sameyes: 'Same person', sameno: 'Someone else', samesplit: 'separate again',
+    showw: 'Show which words', hidew: 'Hide the words', show: 'Show', black: 'Black out', blackall: 'Black out all', marked: 'marked', again: 'Save again', backres: 'Back to the result',
     leftover: 'marked word(s) are still readable in the result. Do NOT use this file.',
     review: 'Please look through every page of the result yourself. The program can only check words it was able to read.',
     download: 'Download', close: 'Close', size: 'File size', nothing: 'Nothing is marked yet.', hits: 'proposal(s)', none: 'Nothing found.',
@@ -63,6 +65,8 @@ const T = {
     tOpen: 'Datei öffnen', tText: 'Text lesen', tOcr: 'Texterkennung', tPerPage: 'pro gescannter Seite', tDetect: 'Erkennung',
     tSave: 'Speichern', tCheck: 'Prüfung nach dem Speichern', saving: 'Seite wird gespeichert', checking: 'Ergebnis wird geprüft: markierte Seiten werden erneut gelesen',
     created: 'Geschwärzte PDF erstellt', passed: 'Automatische Prüfung bestanden', problems: 'Automatische Prüfung hat PROBLEME GEFUNDEN',
+    same: 'Dieselbe Person wie', sameone: 'Dieselbe Person wie eine von diesen?', sameyes: 'Dieselbe Person', sameno: 'Jemand anderes', samesplit: 'wieder trennen',
+    showw: 'Zeigen, welche Wörter', hidew: 'Wörter ausblenden', show: 'Zeigen', black: 'Schwärzen', blackall: 'Alle schwärzen', marked: 'markiert', again: 'Erneut speichern', backres: 'Zurück zum Ergebnis',
     leftover: 'markierte Wörter sind im Ergebnis noch lesbar. Diese Datei NICHT verwenden.',
     review: 'Bitte sehen Sie jede Seite des Ergebnisses selbst durch. Das Programm kann nur Wörter prüfen, die es lesen konnte.',
     download: 'Herunterladen', close: 'Schließen', size: 'Dateigröße', nothing: 'Noch nichts markiert.', hits: 'Vorschläge', none: 'Nichts gefunden.',
@@ -108,7 +112,7 @@ const WHY_DE = {'after Herr/Frau': 'nach Herr/Frau', 'after Dr./Prof.': 'nach Dr
   'nickname (genannt ...)': 'Spitzname (genannt …)', 'initials': 'Initialen', 'surname, first name': 'Nachname, Vorname', 'after Name:/Vorname:': 'nach Name:/Vorname:',
   'street + house number': 'Straße + Hausnummer', 'after a postal code': 'nach einer Postleitzahl', 'after wohnt in / geboren in ...': 'nach wohnt in / geboren in …',
   'before angestellt / wohnhaft ...': 'vor angestellt / wohnhaft …', 'official list of German towns': 'amtliche Liste deutscher Gemeinden',
-  'same word found elsewhere in the file': 'dasselbe Wort an anderer Stelle der Datei gefunden', 'name list (from the language model)': 'Namensliste (aus dem Sprachmodell)', 'pattern': 'Muster', 'your search word': 'Ihr Suchwort', 'drawn by hand': 'von Hand gezeichnet', 'you tapped this word': 'von Ihnen angetippt'};
+  'same word found elsewhere in the file': 'dasselbe Wort an anderer Stelle der Datei gefunden', 'name list (from the language model)': 'Namensliste (aus dem Sprachmodell)', 'pattern': 'Muster', 'your search word': 'Ihr Suchwort', 'drawn by hand': 'von Hand gezeichnet', 'you tapped this word': 'von Ihnen angetippt', 'still readable after saving': 'nach dem Speichern noch lesbar'};
 let lang = (() => { try { return localStorage.getItem('lang') || (navigator.language.startsWith('de') ? 'de' : 'en'); } catch { return 'de'; } })();
 // Settings live on this device (localStorage), every value checked. Never document content: only the
 // tick defaults, label/box style, black-and-white threshold and the "never propose" everyday words.
@@ -149,11 +153,22 @@ let origBytes = 0;                // size of the opened file (for the size line 
 let doc = null, pages = [], cur = 0, scale = 1, hits = [], nid = 1, ocrBusy = false, ticks = null;
 let undoStack = [], drawMode = false, tapMode = false;
 const tags = new Map(), tagEdited = new Set();     // label per value ("kowalski" -> "[Person A]"); exists only in this page
+// Same person, same label: "Yilmaz" and "Murat Yilmaz" may be one person, but relatives share surnames, so the
+// program only asks. Links live in the page's memory, like the labels.
+const sameAs = new Map(),notSame = new Set();       // key -> key of the fuller name; "key|key" pairs answered with "someone else"
+const NAME_EXTRA = new Set(['herr','herrn','herrns','frau','dr','prof','med','phil','jur','dipl','psych','von','van','de','der','den','zu','und']);
+// words in small letters (a verb caught by mistake) do not count as part of the name
+function nameParts(s){const up=s.split(/\s+/).filter(w=>/^\p{Lu}/u.test(w)).join(' ');return (up||s).toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/(?<!\p{L})(\p{L})\.\s?-\s?(\p{L})\./gu,'$1-$2 ').split(/[^\p{L}-]+/u).filter(w=>w&&!NAME_EXTRA.has(w))}
+function namePartFits(a,b){return a===b||a+'s'===b||b+'s'===a||(a.length===1&&b.startsWith(a))||(/^.-.$/u.test(a)&&b.startsWith(a[0])&&b.includes(a.slice(1)))}
+// every part of a occurs in b, at least one of them written out
+function nameWithin(a,b){return a.length>0&&a.length<=b.length&&a.every(w=>b.some(x=>namePartFits(w,x)))&&a.some(w=>w.length>2&&b.some(x=>x.length>2&&namePartFits(w,x)))}
+function rootKey(k){const seen = new Set();while(sameAs.has(k)&&!seen.has(k)){seen.add(k);k=sameAs.get(k)}return k}
 // undo: remember the marks before every change (up to 60 steps)
-function remember() { undoStack.push({hits: hits.map(h => ({...h})), tags: new Map(tags), edited: new Set(tagEdited)}); if (undoStack.length > 60) undoStack.shift(); updUndo(); }
+function remember() { undoStack.push({hits: hits.map(h => ({...h})), tags: new Map(tags), edited: new Set(tagEdited), same: [...sameAs], other: [...notSame]}); if (undoStack.length > 60) undoStack.shift(); updUndo(); }
 function undo() {
   const st = undoStack.pop(); if (!st) return;
   hits = st.hits; tags.clear(); st.tags.forEach((v, k) => tags.set(k, v)); tagEdited.clear(); st.edited.forEach(k => tagEdited.add(k));
+  sameAs.clear(); st.same.forEach(([k, v]) => sameAs.set(k, v)); notSame.clear(); st.other.forEach(k => notSame.add(k));
   renderList(); renderOv(); updUndo();
 }
 function updUndo() { $('#bUndo').disabled = !undoStack.length; }
@@ -162,7 +177,7 @@ const times = {};
 // ---------------------------------------------------------------- open a PDF
 $('#file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  $('#err').hidden = true; status(t('loading')); hits = []; undoStack = []; tags.clear(); tagEdited.clear(); updUndo(); renderList(); for (const k in times) delete times[k];
+  $('#err').hidden = true; status(t('loading')); hits = []; undoStack = []; tags.clear(); tagEdited.clear(); sameAs.clear(); notSame.clear(); if ($('#bBackRes')) $('#bBackRes').remove(); updUndo(); renderList(); for (const k in times) delete times[k];
   if (doc) { closePdf(doc); doc = null; }
   try {
     const t0 = performance.now();
@@ -498,12 +513,41 @@ function nextTag(prefix, letters) {
 }
 function tagFor(h) {
   if (h.kind === 'manual') return '';
-  const key = tagKey(h);
+  const key = labelKey(tagKey(h));
   if (!tags.has(key)) {
     const st = SET.label_style, fixed = TAGS_FIXED[h.kind] ? (st === 'xx' ? 'XX' : (st === 'short' ? TAGS_SHORT : TAGS_FIXED)[h.kind]) : null;
     tags.set(key, fixed || (h.kind === 'places' ? nextTag('Ort', false) : nextTag('Person', true)));
   }
   return tags.get(key);
+}
+// linked names use the label of the fuller name, or the one the user typed for any of them
+function labelKey(k) { k = rootKey(k); if (!tagEdited.has(k)) for (const m of sameAs.keys()) if (tagEdited.has(m) && tags.has(m) && rootKey(m) === k) return m; return k; }
+const isPerson = h => (h.kind === 'names' || h.kind === 'search') && !!h.text;
+function personNames() {
+  const m = new Map();
+  for (const h of hits) if (isPerson(h)) { const k = tagKey(h); if (!m.has(k)) m.set(k, {label: h.text.replace(/\s+/g, ' '), parts: nameParts(h.text), n: m.size, h}); }
+  return m;
+}
+function samePersonAs(k, all) {
+  const me = all.get(k), out = new Map(); if (!me || SET.label_style === 'xx') return [];
+  for (const [k2, o] of all) {
+    const r = rootKey(k2); if (r === rootKey(k) || out.has(r) || notSame.has(k + '|' + r) || !nameWithin(me.parts, o.parts)) continue;
+    if (nameWithin(o.parts, me.parts) && o.n > me.n) continue;             // same words, e.g. "Yilmaz, Murat": ask only once
+    const root = all.get(r) || o; if (tagFor(root.h) !== tagFor(me.h)) out.set(r, {key: r, label: root.label, tag: tagFor(root.h), parts: root.parts});
+  }
+  const c = [...out.values()];                       // "M. Yilmaz" is left out beside "Murat Yilmaz"
+  return c.filter(x => !c.some(y => y !== x && nameWithin(x.parts, y.parts) && !nameWithin(y.parts, x.parts)));
+}
+function samePersonRow(k, all) {
+  const d = document.createElement('div'); d.className = 'same';
+  const btn = (text, fn) => { const b = document.createElement('button'); b.className = 'btn small'; b.textContent = text; b.onclick = () => { remember(); fn(); renderList(); renderOv(); }; d.appendChild(b); };
+  const say = (text, bold) => { const x = document.createElement(bold ? 'b' : 'span'); x.textContent = text; d.appendChild(x); };
+  if (sameAs.has(k)) { const r = all.get(rootKey(k)); say(t('same')); say(r ? r.label : rootKey(k).replace('v|', ''), true); btn(t('samesplit'), () => sameAs.delete(k)); return d; }
+  const c = samePersonAs(k, all); if (!c.length) return null;
+  if (c.length === 1) { say(t('same')); say(`${c[0].label} ${c[0].tag}?`, true); btn(t('sameyes'), () => sameAs.set(k, c[0].key)); }
+  else { say(t('sameone')); c.forEach(x => btn(`${x.label} ${x.tag}`, () => sameAs.set(k, x.key))); }
+  btn(t('sameno'), () => c.forEach(x => notSame.add(k + '|' + x.key)));
+  return d;
 }
 const boxTag = h => tagsOn() && h.on ? tagFor(h) : '';
 const measure = document.createElement('canvas').getContext('2d');
@@ -524,6 +568,7 @@ function kindName(k) { return k === 'manual' ? t('kmanual') : k === 'search' ? t
 function renderList() {
   const L = $('#list'); if (!hits.length) { L.className = 'hint'; L.textContent = t('nomarks'); return; }
   L.innerHTML = ''; L.className = '';
+  const people = tagsOn() ? personNames() : null;
   const byKind = new Map();
   for (const h of hits) { if (!byKind.has(h.kind)) byKind.set(h.kind, []); byKind.get(h.kind).push(h); }
   const order = kindOrder(); [...byKind.keys()].forEach(k => { if (!order.includes(k)) order.push(k); });
@@ -540,10 +585,10 @@ function renderList() {
     if (folded.has(kind)) continue;
     const groups = new Map();
     for (const h of all) { const k = kind === 'manual' ? 'manual' : D.norm(h.text); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(h); }
-    for (const [gk, arr] of groups) sec.appendChild(groupEl(gk, arr));
+    for (const [gk, arr] of groups) sec.appendChild(groupEl(gk, arr, people));
   }
 }
-function groupEl(gk, arr) {
+function groupEl(gk, arr, people) {
   const on = arr.filter(h => h.on).length, g = document.createElement('div'), man = gk === 'manual'; g.className = 'grp';
   const auto = arr[0].kind === 'names' || arr[0].kind === 'places', tg = tagsOn() && !man ? tagFor(arr[0]) : '';
   g.innerHTML = `<div class="gh"><input type="checkbox" ${on === arr.length ? 'checked' : ''}><span class="t"></span>`
@@ -554,8 +599,9 @@ function groupEl(gk, arr) {
   g.querySelector('input').onchange = e => { remember(); arr.forEach(h => h.on = e.target.checked); renderList(); renderOv(); };
   if (tg) g.querySelector('.tag').onclick = () => {
     const v = prompt(t('tagedit'), tg); if (v == null) return;
-    remember(); const k = tagKey(arr[0]); tags.set(k, v.replace(/\s+/g, ' ').trim().slice(0, 40)); tagEdited.add(k); renderList(); renderOv();
+    remember(); const k = labelKey(tagKey(arr[0])); tags.set(k, v.replace(/\s+/g, ' ').trim().slice(0, 40)); tagEdited.add(k); renderList(); renderOv();
   };
+  if (people && isPerson(arr[0])) { const row = samePersonRow(tagKey(arr[0]), people); if (row) g.appendChild(row); }
   if (auto) g.querySelector('.nev').onclick = () => neverPropose(arr[0].text, arr);
   for (const h of arr) {
     const it = document.createElement('div'); it.className = 'it' + (h.on ? '' : ' off'); it.dataset.id = h.id;
@@ -580,6 +626,7 @@ function groupEl(gk, arr) {
 // ---------------------------------------------------------------- saving: pages become pictures
 $('#bSave2').onclick = () => $('#bSave').click();
 $('#bSave').onclick = () => {
+  if ($('#bBackRes')) $('#bBackRes').remove();
   if (pages.some(p => p.ocr === 'pending')) { status(t('wait')); return; }
   const marked = hits.filter(h => h.on); if (!marked.length) { status(t('nothing')); return; }
   $('#card').innerHTML = `<h2>${esc(t('savetitle'))}</h2>
@@ -669,20 +716,65 @@ async function saveAs(marked, look) {
     // check after saving: read the SAVED file again with OCR (marked pages) and look for the marked words
     const t1 = performance.now(), check = await openPdf(result.slice());
     const words = [...new Set(marked.filter(h => h.kind !== 'manual').map(h => h.text.trim()).filter(x => x.length >= 3))], mpages = [...new Set(marked.filter(h => h.kind !== 'manual').map(h => h.page))];
-    let leftover = 0, n = 0;
+    let leftover = 0, n = 0; const still = [];
     for (const i of mpages) {
       status(`${t('checking')} (${++n} ${t('of')} ${mpages.length})`); $('#prog').value = n; $('#prog').max = mpages.length;
       const {canvas: c, k} = await renderPage(check, i, 300 / 72);
-      const text = (await readCanvas(c, k)).map(w => w.t).join(' '); freeCanvas(c);
-      for (const w of words) leftover += (text.match(D.termRegex(w)) || []).length;
+      const read = await readCanvas(c, k), text = read.map(w => w.t).join(' '), spans = []; freeCanvas(c);
+      for (const w of words) for (const m of text.matchAll(D.termRegex(w))) { leftover++; spans.push([m.index, m.index + m[0].length]); }
+      still.push(...stillReadable(i, read, text, spans));
     }
     closePdf(check);
     times.check = performance.now() - t1; $('#prog').hidden = true; renderTimes(); status(t('ready'));
     const unread = pages.map((p, i) => (p.kind === 'scan' && (p.ocr === 'failed' || p.blank || !p.words.length)) ? i + 1 : 0).filter(Boolean);
-    showResult(result, leftover, unread, marked.some(h => h.kind === 'manual'), tagsOn() && marked.some(h => boxTag(h)));
+    showResult(result, leftover, still, unread, marked.some(h => h.kind === 'manual'), tagsOn() && marked.some(h => boxTag(h)));
   } catch (err) { $('#prog').hidden = true; status(''); showError(err.message || err); }
 }
-function showResult(result, leftover, unread, drawn, tagged) {
+// where marked words can still be read, for the list the user can open (on screen only)
+function stillReadable(page, read, text, spans) {
+  const at = []; let pos = 0; for (const w of read) { at.push([pos, pos + w.t.length]); pos += w.t.length + 1; }
+  const out = []; let end = -1;
+  for (const [s, e] of spans.sort((a, b) => a[0] - b[0] || b[1] - a[1])) {
+    if (e <= end) continue; end = e;                          // "Yilmaz" inside "Murat Yilmaz": listed once
+    const lines = new Map();
+    read.forEach((w, j) => { if (at[j][0] < e && at[j][1] > s) { const r = lines.get(w.line); lines.set(w.line, r ? [Math.min(r[0], w.b[0]), Math.min(r[1], w.b[1]), Math.max(r[2], w.b[2]), Math.max(r[3], w.b[3])] : [...w.b]); } });
+    const p = pages[page];
+    out.push({page, text: text.slice(s, e), rects: [...lines.values()].map(r => { const pad = Math.max(1, 0.15 * Math.min(r[3] - r[1], r[2] - r[0])); return [Math.max(0, r[0] - pad), Math.max(0, r[1] - pad), Math.min(p.w, r[2] + pad), Math.min(p.h, r[3] + pad)]; })});
+  }
+  return out;
+}
+function stillUI(list) {                 // listed only when the user asks
+  const box = $('#stillbox'), btn = $('#mstill'), done = new Set();
+  const button = (text, fn, cls = '') => { const b = document.createElement('button'); b.className = 'btn small ' + cls; b.textContent = text; b.onclick = fn; return b; };
+  const mark = items => {
+    const l = items.filter(x => !done.has(x)); if (!l.length) return; remember();
+    for (const x of l) { done.add(x); const key = x.page + ':' + x.rects.map(r => r.map(v => v.toFixed(1)).join(',')).join(';');
+      if (!hits.some(h => h.key === key)) hits.push({id: nid++, key, page: x.page, rects: x.rects, text: x.text, kind: 'search', src: 'check', why: 'still readable after saving', on: true, ctx: '[[' + x.text + ']]'}); }
+    renderList(); renderOv(); draw();
+  };
+  const draw = () => {
+    box.innerHTML = '<div class="still"></div><div class="btns"></div>';
+    for (const x of list.slice(0, 200)) {
+      const r = document.createElement('div'); r.className = 'r'; r.innerHTML = `<span class="p">${lang === 'de' ? 'S.' : 'p.'}${x.page + 1}</span><b></b>`; r.querySelector('b').textContent = x.text;
+      r.appendChild(button(t('show'), () => showStill(x)));
+      if (done.has(x)) { const o = document.createElement('span'); o.className = 'ok'; o.textContent = t('marked'); r.appendChild(o); } else r.appendChild(button(t('black'), () => mark([x])));
+      box.firstChild.appendChild(r);
+    }
+    if (list.some(x => !done.has(x))) box.lastChild.appendChild(button(t('blackall'), () => mark(list)));
+    if (done.size) box.lastChild.appendChild(button(t('again'), () => { $('#mx').click(); $('#bSave').click(); }, 'primary'));
+  };
+  btn.onclick = () => { if (box.firstChild) { box.innerHTML = ''; btn.textContent = t('showw'); } else { draw(); btn.textContent = t('hidew'); } };
+}
+async function showStill(x) {
+  $('#modal').hidden = true; if ($('#bBackRes')) $('#bBackRes').remove();
+  const b = document.createElement('button'); b.id = 'bBackRes'; b.className = 'btn primary'; b.textContent = t('backres'); document.body.appendChild(b);
+  b.onclick = () => { b.remove(); renderOv(); $('#modal').hidden = false; };
+  setTab('viewer'); await showPage(x.page); renderOv();
+  const r = x.rects[0], ov = views[x.page].ov, d = document.createElement('div'), p = pages[x.page]; if (!r) return;
+  d.className = 'box flash'; d.style.cssText = `left:${100 * r[0] / p.w}%;top:${100 * r[1] / p.h}%;width:${100 * (r[2] - r[0]) / p.w}%;height:${100 * (r[3] - r[1]) / p.h}%;pointer-events:none`;
+  ov.appendChild(d); d.scrollIntoView({block: 'center', inline: 'center'});
+}
+function showResult(result, leftover, still, unread, drawn, tagged) {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   const name = `redacted_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.pdf`;
   const url = URL.createObjectURL(new Blob([result], {type: 'application/pdf'}));
@@ -692,6 +784,7 @@ function showResult(result, leftover, unread, drawn, tagged) {
   $('#card').innerHTML = `<h2>${esc(t('created'))}</h2>
     <p class="${leftover ? 'bad' : 'ok'}">${leftover ? '⚠ ' + esc(t('problems')) : '✓ ' + esc(t('passed'))}</p>
     ${leftover ? `<p class="bad">${leftover} ${esc(t('leftover'))}</p>` : ''}
+    ${still.length ? `<button class="btn small" id="mstill">${esc(t('showw'))}</button><div id="stillbox"></div>` : ''}
     ${unread.length ? `<p class="bad">⚠ ${esc(t('unread'))}: ${unread.join(', ')}</p>` : ''}
     ${drawn ? `<p class="hint">${esc(t('drawnnot'))}</p>` : ''}
     ${tagged ? `<p class="hint">${esc(t('tagkey'))}</p>` : ''}
@@ -699,7 +792,7 @@ function showResult(result, leftover, unread, drawn, tagged) {
     <p class="hint">${esc(t('size'))}: <b>${fmtSize(result.length)}</b> (${esc(t('orig'))}: ${fmtSize(origBytes)})</p>
     <div class="btns"><button class="btn" id="mx">${esc(t('close'))}</button><a class="btn${canShare ? '' : ' primary'}" id="dl" href="${url}" download="${name}">${esc(t('download'))}</a>${canShare ? `<button class="btn primary" id="sh">${esc(t('share'))}</button>` : ''}</div>
     ${canShare ? `<p class="hint">${esc(t('sharehint'))}</p>` : ''}`;
-  $('#modal').hidden = false;
+  $('#modal').hidden = false; if (still.length) stillUI(still);
   if (canShare) $('#sh').onclick = () => navigator.share({files: [file]}).catch(() => {});
   $('#mx').onclick = () => { $('#modal').hidden = true; URL.revokeObjectURL(url); };
 }
