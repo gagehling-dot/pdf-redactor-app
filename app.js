@@ -1,7 +1,7 @@
 // PDF Redactor, phone/tablet test version. Everything runs in this browser tab:
 // pdf.js reads and draws pages, Tesseract reads scans, pdf-lib builds the result.
 // The document stays in memory; nothing is stored or sent (see the CSP in index.html).
-import {openPdf, closePdf, pageSizes, readTextLayer, buildText, renderPage, freeCanvas, blankShare, ocrWorker, ocrCanvas} from './core.js';
+import {openPdf, closePdf, pageSizes, readTyped, mergeTyped, readCanvas, buildText, renderPage, freeCanvas, blankShare, ocrWorker} from './core.js';
 import {makeDetector} from './detect.js';
 
 const $ = s => document.querySelector(s);
@@ -172,8 +172,8 @@ $('#file').onchange = async e => {
     times.open = performance.now() - t0;
     const t1 = performance.now();
     for (let i = 0; i < pages.length; i++) {
-      const words = await readTextLayer(doc, i);
-      if (words) setWords(i, words); else Object.assign(pages[i], {kind: 'scan', ocr: 'pending'});
+      const {words, scan} = await readTyped(doc, i);
+      if (!scan) setWords(i, words); else Object.assign(pages[i], {kind: 'scan', ocr: 'pending', typed: words});
     }
     times.text = performance.now() - t1;
   } catch (err) { status(''); showError(err.message || err); return; }
@@ -199,7 +199,7 @@ async function runOcr() {
     try {
       const r = await renderPage(doc, i, 300 / 72); canvas = r.canvas;
       pages[i].blank = blankShare(canvas) > 0.995;
-      setWords(i, await ocrCanvas(canvas, r.k)); pages[i].ocr = 'done';
+      setWords(i, mergeTyped(await readCanvas(canvas, r.k), pages[i].typed || [])); pages[i].ocr = 'done';
     } catch (err) { pages[i].ocr = 'failed'; showError(`${t('page')} ${i + 1}: ${err.message || err}`); }
     freeCanvas(canvas);
     n++; $('#prog').value = n; times.ocr = performance.now() - t0; times.ocrPages = n; renderTimes();
@@ -602,10 +602,14 @@ async function estimate(marked) {
   const n = ++estN, el = () => n === estN && $('#est'), look = document.querySelector('#card input[name=look]:checked').value;
   if (el()) el().textContent = t('estwork');
   try {
-    const step = Math.max(1, Math.floor(pages.length / 3)), picks = pages.map((p, i) => i).filter(i => i % step === 0).slice(0, 3);
-    const out = await PDFLib.PDFDocument.create({updateMetadata: false});
-    for (const i of picks) { if (n !== estN) return; await resultPage(out, i, marked, look); }
-    const bytes = (await out.save({useObjectStreams: true})).length * pages.length / picks.length;
+    let bytes = 0;
+    for (const kind of ['text', 'scan']) {     // a scan can be many times larger than a typed page: sample both
+      const all = pages.map((p, i) => i).filter(i => pages[i].kind === kind); if (!all.length) continue;
+      const picks = all.length <= 3 ? all : [1, 3, 5].map(q => all[Math.floor(all.length * q / 6)]);
+      const out = await PDFLib.PDFDocument.create({updateMetadata: false});
+      for (const i of picks) { if (n !== estN) return; await resultPage(out, i, marked, look); }
+      bytes += (await out.save({useObjectStreams: true})).length * all.length / picks.length;
+    }
     if (el()) el().textContent = `${t('about')} ${fmtSize(bytes)} (${t('orig')}: ${fmtSize(origBytes)})`;
   } catch (err) { if (el()) el().textContent = t('esterr'); }
 }
@@ -669,7 +673,7 @@ async function saveAs(marked, look) {
     for (const i of mpages) {
       status(`${t('checking')} (${++n} ${t('of')} ${mpages.length})`); $('#prog').value = n; $('#prog').max = mpages.length;
       const {canvas: c, k} = await renderPage(check, i, 300 / 72);
-      const text = (await ocrCanvas(c, k)).map(w => w.t).join(' '); freeCanvas(c);
+      const text = (await readCanvas(c, k)).map(w => w.t).join(' '); freeCanvas(c);
       for (const w of words) leftover += (text.match(D.termRegex(w)) || []).length;
     }
     closePdf(check);

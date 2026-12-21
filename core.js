@@ -32,14 +32,46 @@ export async function pageSizes(doc) {
 
 const MEASURE = (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(8, 8) : document.createElement('canvas')).getContext('2d');
 
-// words of a page made on a computer, in page points; null if the page has (almost) no text = a scan
-export async function readTextLayer(doc, i) {
+// How much of the page is covered by pictures, and where (page points). A scan with a typed stamp or a
+// letter pasted in as a picture has some typed text, but the words in the picture still need OCR.
+async function pictures(page, vp) {
+  const {OPS, Util} = pdfjsLib, ops = await page.getOperatorList(), out = [], stack = []; let m = vp.transform;
+  const add = () => {
+    const xs = [m[4], m[4] + m[0], m[4] + m[2], m[4] + m[0] + m[2]], ys = [m[5], m[5] + m[1], m[5] + m[3], m[5] + m[1] + m[3]];
+    const r = [Math.max(0, Math.min(...xs)), Math.max(0, Math.min(...ys)), Math.min(vp.width, Math.max(...xs)), Math.min(vp.height, Math.max(...ys))];
+    if (r[2] > r[0] && r[3] > r[1]) out.push(r);
+  };
+  const paint = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject]);
+  ops.fnArray.forEach((fn, n) => {
+    const a = ops.argsArray[n];
+    if (fn === OPS.save) stack.push(m);
+    else if (fn === OPS.restore) m = stack.pop() || m;
+    else if (fn === OPS.transform) m = Util.transform(m, a);
+    else if (fn === OPS.paintFormXObjectBegin) { stack.push(m); if (a[0]) m = Util.transform(m, a[0]); }
+    else if (fn === OPS.paintFormXObjectEnd) m = stack.pop() || m;
+    else if (paint.has(fn)) add();
+  });
+  page.cleanup();
+  return out;
+}
+// same limits as Pdf.picture_needs_ocr on the Mac
+async function pictureNeedsOcr(page, vp, words) {
+  const rs = await pictures(page, vp), share = rs.reduce((n, r) => n + (r[2] - r[0]) * (r[3] - r[1]), 0) / (vp.width * vp.height);
+  if (share < 0.12) return false;
+  let typed = 0;
+  for (const w of words) { const x = (w.b[0] + w.b[2]) / 2, y = (w.b[1] + w.b[3]) / 2; if (rs.some(r => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3])) typed += w.t.length; }
+  return typed < 800 * Math.min(1, share);
+}
+
+// typed words of a page, in page points, and whether the page (also) needs OCR
+export async function readTyped(doc, i) {
   const page = await doc.getPage(i + 1), vp = page.getViewport({scale: 1}), tc = await page.getTextContent();
   const words = []; let line = 0, lastY = null;
   for (const it of tc.items) {
     if (!it.str || !it.str.trim()) { if (it.hasEOL) line++; continue; }
     const m = pdfjsLib.Util.transform(vp.transform, it.transform);
     const x = m[4], y = m[5], fh = Math.hypot(m[2], m[3]) || it.height || 10;
+    const ang = Math.atan2(m[1], m[0]), turned = Math.abs(ang) > 0.02;      // text set sideways or slanted
     if (lastY !== null && Math.abs(y - lastY) > fh * 0.5) line++;
     lastY = y;
     // where does each word start inside the text piece? pdf.js only gives the width of the whole piece, so the
@@ -50,11 +82,37 @@ export async function readTextLayer(doc, i) {
     const full = MEASURE.measureText(it.str).width || 1, f = it.width / full, pad = fh * 0.3 + 1;
     const at = n => x + MEASURE.measureText(it.str.slice(0, n)).width * f;
     const re = /\S+/g; let mm;
-    while ((mm = re.exec(it.str)))
-      words.push({t: mm[0], b: [at(mm.index) - pad, y - fh * 0.95, at(mm.index + mm[0].length) + pad, y + fh * 0.25], line});
+    while ((mm = re.exec(it.str))) {
+      let b = [at(mm.index) - pad, y - fh * 0.95, at(mm.index + mm[0].length) + pad, y + fh * 0.25];
+      if (turned) {                          // turn the box around the start of the text piece
+        const c = Math.cos(ang), s = Math.sin(ang), pt = (px, py) => [x + (px - x) * c - (py - y) * s, y + (px - x) * s + (py - y) * c];
+        const ps = [pt(b[0], b[1]), pt(b[2], b[1]), pt(b[2], b[3]), pt(b[0], b[3])];
+        b = [Math.min(...ps.map(p => p[0])), Math.min(...ps.map(p => p[1])), Math.max(...ps.map(p => p[0])), Math.max(...ps.map(p => p[1]))];
+      }
+      words.push({t: mm[0], b, line});
+    }
     if (it.hasEOL) line++;
   }
-  return words.map(w => w.t).join('').length < 20 ? null : words;
+  return {words, scan: words.map(w => w.t).join('').length < 20 || await pictureNeedsOcr(page, vp, words)};
+}
+// words of a page made on a computer; null if the page needs OCR
+export async function readTextLayer(doc, i) { const r = await readTyped(doc, i); return r.scan ? null : r.words; }
+
+// OCR words + typed words of the same page (like merge_layer on the Mac): typed words are exact and replace
+// the OCR reading at the same place; typed words the OCR did not see are added at the end
+export function mergeTyped(ocr, typed) {
+  const share = (a, b) => {
+    const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+    return w > 0 && h > 0 ? w * h / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])) : 0;
+  };
+  const out = [], used = new Set();
+  for (const w of ocr) {
+    const hit = typed.map((t, n) => n).filter(n => share(w.b, typed[n].b) > 0.5);
+    if (!hit.length) out.push(w);
+    for (const n of hit) if (!used.has(n)) { used.add(n); out.push({...typed[n], line: w.line, block: w.block}); }
+  }
+  typed.forEach((t, n) => { if (!used.has(n)) out.push({...t, line: 't' + t.line, block: 'typed'}); });
+  return out;
 }
 
 // words -> page text + for each character the word it belongs to (-1 = space). Like the Mac version
@@ -117,4 +175,38 @@ export async function ocrCanvas(canvas, k) {
     block++;
   }
   return words;
+}
+// Like _to_gap on the Mac: a word box that starts or ends inside a letter grows sideways while there is ink
+// next to it, at most a third of its height, so no strip of the letter stays visible
+function toGap(words, canvas, k) {
+  const W = canvas.width, H = canvas.height, ctx = canvas.getContext('2d');
+  for (const w of words) {
+    const h = (w.b[3] - w.b[1]) * k, reach = Math.max(1, Math.round(0.35 * h)), y = Math.max(0, Math.round(w.b[1] * k)), n = Math.min(H - y, Math.round(h));
+    if (n < 1) continue;
+    const ink = (x, wd) => { const d = ctx.getImageData(x, y, wd, n).data, c = new Array(wd).fill(false); for (let i = 0; i < wd * n; i++) if (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114 < 140) c[i % wd] = true; return c; };
+    const x0 = Math.round(w.b[0] * k), x1 = Math.round(w.b[2] * k), a = Math.max(0, x0 - reach), b = Math.min(W, x1 + reach); let l = 0, r = 0;
+    if (x0 > a) { const c = ink(a, x0 - a); while (c.length && c.pop()) l++; }
+    if (b > x1) for (const c of ink(x1, b - x1)) { if (!c) break; r++; }
+    w.b = [w.b[0] - l / k, w.b[1], w.b[2] + r / k, w.b[3]];
+  }
+  return words;
+}
+// Like read_page on the Mac: if a page reads badly it may lie upside down or sideways, so the other directions
+// are tried and the clearly best one is used. The boxes always fit the page as it is.
+export async function readCanvas(canvas, k) {
+  const words = await ocrCanvas(canvas, k);
+  if (words.length && words.reduce((n, w) => n + w.conf, 0) / words.length >= 70) return toGap(words, canvas, k);
+  const score = ws => ws.reduce((n, w) => n + (w.conf >= 70 ? w.t.length : 0), 0);
+  let best = words, top = 1.5 * score(words) + 20;
+  if (!words.length) return words;
+  const W = canvas.width / k, H = canvas.height / k;
+  const back = {180: b => [W - b[2], H - b[3], W - b[0], H - b[1]], 90: b => [b[1], H - b[2], b[3], H - b[0]], 270: b => [W - b[3], b[0], W - b[1], b[2]]};
+  for (const turn of [180, 90, 270]) {        // clockwise
+    const c = document.createElement('canvas'), side = turn !== 180;
+    c.width = side ? canvas.height : canvas.width; c.height = side ? canvas.width : canvas.height;
+    const x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(turn * Math.PI / 180); x.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    const ws = await ocrCanvas(c, k); freeCanvas(c);
+    if (score(ws) > top) { top = score(ws); best = ws.map(w => ({...w, b: back[turn](w.b)})); }
+  }
+  return toGap(best, canvas, k);
 }
