@@ -33,6 +33,15 @@ export function makeDetector(R) {
   const isFirst = w => w.split('-').every(p => ALL_FIRST.has(cap(p)));
   // one part of a word is a known first name ("Jan", "JAN"; not "jan") (names.py _first_part)
   const firstPart = p => ALL_FIRST.has(p) || (p.length > 1 && p === p.toUpperCase() && p !== p.toLowerCase() && ALL_FIRST.has(cap(p)));
+  const ROLES = S('roles'), PART_NOT = S('part_not'), PART_SOURCES = S('part_sources'), SMALL = S('small_words'), PART_LEAD = T('PART_LEAD');
+  // does a find begin like a name: a capital letter, or a name particle after Herr/Frau/Dr. or a role (names.py name_start_ok)
+  function nameStartOk(text, src) {
+    if (isUpper(text[0])) return true;
+    const m = PART_SOURCES.has(src) ? PART_LEAD.exec(text) : null;
+    if (!m || text.startsWith('der ')) return false;
+    const w = m.groups.next;
+    return !(PART_NOT.has(w) || STOP.has(w) || TITLE.has(w) || REL.has(w) || !nameWordOk(w) || (src === 'relation' && !/^v[oa]n\s/.test(text)));
+  }
   const LONE_NOT = S('lone_not'), SIGN_NOT = S('sign_not');
   const STREET_WORD_ONLY = new RegExp(X.STREET_WORD_ONLY.source, 'u');
   const STREET_TAIL = new RegExp(X.STREET_TAIL.source, 'u');
@@ -64,7 +73,7 @@ export function makeDetector(R) {
       if (k === words.length && k >= 2) k--;                     // "Jan Simon": the last one is the surname
       if (k === 0 || k >= words.length) continue;
       let j = k;
-      while (j < words.length - 1 && PARTICLES.has(words[j][0])) j++;
+      while (j < words.length - 1 && (PARTICLES.has(words[j][0]) || words[j][0] === 'den')) j++;
       if (STREET_TAIL.test(rstrip(words[j][0], '.,;:'))) { if (j < 2) continue; j--; }   // "Thanh Nguyen Kastanienweg 9 a"
       const last = words[j][0];
       if (PARTICLES.has(last) || STOP.has(cap(last)) || TITLE.has(cap(last)) || last.length < 2) continue;
@@ -94,7 +103,12 @@ export function makeDetector(R) {
     for (const [k, why] of [['TITLED', 'titled'], ['ACAD', 'academic'], ['REL', 'relation'], ['JUDGE_AFTER', 'signature'], ['GEZ', 'signature']])
       for (const m of text.matchAll(X[k])) {
         if (/^(?:der|die|das|dem|den|des|einer|eines)\s/.test(m.groups.name)) continue;   // "die Ärztin der Ambulanz"
-        const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (r) spans.push([r[0], r[1], 'Name', why]);
+        const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (!r) continue;
+        if (why === 'relation' && !isUpper(text[r[0]])) {         // "Mutter von ..." says whose mother, not her name
+          const role = /^[\p{L}\p{N}_]+/u.exec(m[0]);
+          if (!role || !ROLES.has(role[0]) || role[0].startsWith('Mitarbeiter')) continue;
+        }
+        if (nameStartOk(text.slice(r[0], r[1]), why)) spans.push([r[0], r[1], 'Name', why]);
       }
     spans.push(...grp(X.BORN, text, 'Name', 'born'));
     for (const m of text.matchAll(X.JUDGE_BEFORE)) {                 // "Brenner, Richterin am Amtsgericht" (names.py)
@@ -105,7 +119,7 @@ export function makeDetector(R) {
     }
     const firstlast = firstLastSpans(text);
     spans.push(...firstlast);
-    for (const m of text.matchAll(X.ROLE_AFTER)) { const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (r) spans.push([r[0], r[1], 'Name', 'role']); }
+    for (const m of text.matchAll(X.ROLE_AFTER)) { const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (r) spans.push([r[0] + /^(?:[a-zäöü]+\s+)*/.exec(text.slice(r[0], r[1]))[0].length, r[1], 'Name', 'role']); }
     for (const m of text.matchAll(X.NICK)) {
       const g = ['a', 'b', 'c'].find(k => m.groups[k]);
       if (g && !STOP.has(m.groups[g])) spans.push([...m.indices.groups[g], 'Name', 'nickname']);
@@ -196,10 +210,11 @@ export function makeDetector(R) {
   }
   // a word the user searches for: German spellings (ü = ue, ß = ss), any case, genitive -s, line wraps
   function termRegex(term, variants = true) {
-    let s = term.trim().normalize('NFC'); if (variants) s = translit(s.toLowerCase());
+    let s = term.trim().normalize('NFC').replace(/\u00ad/g, '-'); if (variants) s = translit(s.toLowerCase());
     let out = '';
     for (let i = 0; i < s.length; i++) {
       const pair = s.slice(i, i + 2), c = s[i];
+      if (i && /\p{L}/u.test(c) && /\p{L}/u.test(s[i - 1])) out += '[-‐]?';        // a word division left in the text: "KOWAL-SKI"
       if (variants && R.back[pair]) { out += `(?:${pair}|${R.back[pair]})`; i++; continue; }
       if (/\s/.test(c)) { out += '\\s+'; while (i + 1 < s.length && /\s/.test(s[i + 1])) i++; }
       else if ('-‐‑–'.includes(c)) out += '[-‐‑–]\\s?';
@@ -224,27 +239,29 @@ export function makeDetector(R) {
     });
     const wantN = kinds.includes('names'), wantP = kinds.includes('places');
     if (!wantN && !wantP) return res;
-    const seen = new Map(), clean = texts.map(text => {
+    const seen = new Map(), withPart = new Map(), partName = new RegExp(X.PART_NAME.source, 'u'), clean = texts.map(text => {
       const out = [];
-      for (let [s0, e0, cat, src] of merge([...(wantN ? [...nameSpans(text), ...nameWordSpans(text)] : []), ...(wantP ? placeSpans(text) : [])])) {
+      for (let [s0, e0, cat, src] of merge([...(wantN ? [...nameSpans(text), ...nameWordSpans(text)] : []), ...(wantP ? placeSpans(text) : [])].filter(x => x[2] === 'Address' || nameStartOk(text.slice(x[0], x[1]), x[3])))) {
         while (e0 > s0 && '.,;:)('.includes(text[e0 - 1])) e0--;
         const t = text.slice(s0, e0).trim();
-        if (t.length < 2 || /^\d+$/.test(t) || (cat !== 'Address' && !isUpper(t[0]))) continue;
+        if (t.length < 2 || /^\d+$/.test(t)) continue;
         if (!t.includes(' ') && (STOP.has(rstrip(t, '.')) || TITLE.has(rstrip(t, '.')))) continue;
         if (cat === 'Name' && !namePlausible(t)) continue;      // "Ans Telefon", "Lorazepam"
         out.push([s0, e0, cat, src]);
         const terms = cat === 'Name' ? t.split(/\s+/).map(w => strip(w, '.,;:()')).filter(w => w.length >= 3 && isUpper(w[0]) && !w.includes('.') && nameWordOk(w))
           : cat === 'Place' ? (t.length >= 4 ? [t] : []) : [];
+        const whole = cat === 'Name' && partName.exec(t);        // "van den Berg" as a whole (names.py particle_name)
+        if (whole) withPart.set(norm(whole[0]), [whole[0].replace(/\s+/g, ' '), cat]);
         for (const w of terms) if (!seen.has(norm(w))) seen.set(norm(w), [w, cat]);
       }
       return out;
     });
-    const rxs = [...seen.values()].map(([w, cat]) => [termRegex(w), cat]);
+    const rxs = [...withPart.values(), ...seen.values()].map(([w, cat]) => [termRegex(w), cat, !isUpper(w[0])]);
     texts.forEach((text, p) => {          // other mentions of a found name or place, on every page
       const taken = [...clean[p]];
-      for (const [rx, cat] of rxs) for (const m of text.matchAll(rx)) {
+      for (const [rx, cat, part] of rxs) for (const m of text.matchAll(rx)) {
         const a = m.index, b = m.index + m[0].length;
-        if (b > a && isUpper(text[a]) && !taken.some(([x, y]) => a < y && b > x)) taken.push([a, b, cat, 'mention']);
+        if (b > a && (isUpper(text[a]) || part) && !taken.some(([x, y]) => a < y && b > x)) taken.push([a, b, cat, 'mention']);
       }
       for (const [s, e, cat, src] of taken.sort((a, b) => a[0] - b[0])) {
         const t = text.slice(s, e);
@@ -254,5 +271,10 @@ export function makeDetector(R) {
     });
     return res;
   }
-  return {detect, termRegex, norm, detectors: DET.map(({key, label, on}) => ({key, label, on}))};
+  // places where a marked word can still be read in the finished file: "essen" is not the town of Essen
+  function leftIn(term, text) {
+    const small = isUpper(term[0]) && SMALL.has(term.toLowerCase());
+    return [...text.matchAll(termRegex(term))].map(m => [m.index, m.index + m[0].length]).filter(([a, b]) => !(small && text.slice(a, b) === text.slice(a, b).toLowerCase()));
+  }
+  return {detect, termRegex, leftIn, norm, detectors: DET.map(({key, label, on}) => ({key, label, on}))};
 }

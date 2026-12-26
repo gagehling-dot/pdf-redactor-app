@@ -15,13 +15,13 @@ const T = {
     tabpage: 'Page', tabfinds: 'Finds', search: 'Your search words', page: 'Page', of: 'of', scan: 'scan', loading: 'Opening …',
     ocr: 'Reading scanned pages', ocrstart: 'Loading text recognition (first time takes longer) …', ready: 'Ready.',
     tOpen: 'open file', tText: 'read text', tOcr: 'text recognition', tPerPage: 'per scanned page', tDetect: 'detection',
-    tSave: 'save', tCheck: 'check after saving', saving: 'Saving page', checking: 'Checking the result: reading marked pages again',
+    tSave: 'save', tCheck: 'check after saving', saving: 'Saving page', checking: 'Checking the result: reading all pages again', stopcheck: 'Stop checking', incomplete: 'Automatic check NOT COMPLETE', unchecked: 'Pages of the result that were not checked',
     created: 'Redacted PDF created', passed: 'Automatic check passed', problems: 'Automatic check FOUND PROBLEMS',
     same: 'Same person as', sameone: 'Same person as one of these?', sameyes: 'Same person', sameno: 'Someone else', samesplit: 'separate again',
     showw: 'Show which words', hidew: 'Hide the words', show: 'Show', black: 'Black out', blackall: 'Black out all', marked: 'marked', again: 'Save again', backres: 'Back to the result',
     leftover: 'marked word(s) are still readable in the result. Do NOT use this file.',
     review: 'Please look through every page of the result yourself. The program can only check words it was able to read.',
-    download: 'Download', close: 'Close', size: 'File size', nothing: 'Nothing is marked yet.', hits: 'proposal(s)', none: 'Nothing found.',
+    download: 'Download', close: 'Close', size: 'File size', nothing: 'Nothing is marked yet.', hits: 'proposal(s)', none: 'Nothing found.', already: 'already marked',
     wait: 'Text recognition is still running. Wait until all pages are read.',
     words: 'words read', noread: 'no text could be read on this page',
     blankscan: 'This scanned page drew as an empty white page on this device, so nothing on it can be found. Check it in another program.',
@@ -41,6 +41,7 @@ const T = {
     lshort: '[P1], [O1]', lxx: 'XX for everything', sbox: 'Boxes', bblack: 'black', bwhite: 'white with a black frame',
     sbw: 'Black-and-white saving: grey values above this become white', snever: 'Never propose these words',
     sneverhint: 'Only everyday words that are wrongly proposed (e.g. a common noun). Never add names: a name on this list would no longer be found.',
+    nshow: 'Show list', nhide: 'Hide list', slook: 'Look of the pages (standard when saving)',
     sneverempty: 'No words yet. Use ⊘ next to a found name or place.', ssave: 'Save settings', sreset: 'Reset', cancel: 'Cancel',
     sstored: 'Settings are kept on this device only (no document content).',
     never: '⊘', nevertip: 'Never propose this word', neverq: 'Never propose this word again (on this device)? Only for everyday words, never for names:',
@@ -63,13 +64,13 @@ const T = {
     tabpage: 'Seite', tabfinds: 'Treffer', search: 'Ihre Suchwörter', page: 'Seite', of: 'von', scan: 'Scan', loading: 'Wird geöffnet …',
     ocr: 'Gescannte Seiten werden gelesen', ocrstart: 'Texterkennung wird geladen (beim ersten Mal dauert es länger) …', ready: 'Bereit.',
     tOpen: 'Datei öffnen', tText: 'Text lesen', tOcr: 'Texterkennung', tPerPage: 'pro gescannter Seite', tDetect: 'Erkennung',
-    tSave: 'Speichern', tCheck: 'Prüfung nach dem Speichern', saving: 'Seite wird gespeichert', checking: 'Ergebnis wird geprüft: markierte Seiten werden erneut gelesen',
+    tSave: 'Speichern', tCheck: 'Prüfung nach dem Speichern', saving: 'Seite wird gespeichert', checking: 'Ergebnis wird geprüft: alle Seiten werden erneut gelesen', stopcheck: 'Prüfung abbrechen', incomplete: 'Automatische Prüfung NICHT VOLLSTÄNDIG', unchecked: 'Ungeprüfte Seiten des Ergebnisses',
     created: 'Geschwärzte PDF erstellt', passed: 'Automatische Prüfung bestanden', problems: 'Automatische Prüfung hat PROBLEME GEFUNDEN',
     same: 'Dieselbe Person wie', sameone: 'Dieselbe Person wie eine von diesen?', sameyes: 'Dieselbe Person', sameno: 'Jemand anderes', samesplit: 'wieder trennen',
     showw: 'Zeigen, welche Wörter', hidew: 'Wörter ausblenden', show: 'Zeigen', black: 'Schwärzen', blackall: 'Alle schwärzen', marked: 'markiert', again: 'Erneut speichern', backres: 'Zurück zum Ergebnis',
     leftover: 'markierte Wörter sind im Ergebnis noch lesbar. Diese Datei NICHT verwenden.',
     review: 'Bitte sehen Sie jede Seite des Ergebnisses selbst durch. Das Programm kann nur Wörter prüfen, die es lesen konnte.',
-    download: 'Herunterladen', close: 'Schließen', size: 'Dateigröße', nothing: 'Noch nichts markiert.', hits: 'Vorschläge', none: 'Nichts gefunden.',
+    download: 'Herunterladen', close: 'Schließen', size: 'Dateigröße', nothing: 'Noch nichts markiert.', hits: 'Vorschläge', none: 'Nichts gefunden.', already: 'bereits markiert',
     wait: 'Die Texterkennung läuft noch. Warten Sie, bis alle Seiten gelesen sind.',
     words: 'Wörter gelesen', noread: 'auf dieser Seite konnte kein Text gelesen werden',
     blankscan: 'Diese gescannte Seite erscheint auf diesem Gerät als leere weiße Seite, daher kann darauf nichts gefunden werden. Bitte in einem anderen Programm prüfen.',
@@ -89,6 +90,7 @@ const T = {
     lshort: '[P1], [O1]', lxx: 'XX für alles', sbox: 'Kästen', bblack: 'schwarz', bwhite: 'weiß mit schwarzem Rahmen',
     sbw: 'Speichern in Schwarzweiß: Grauwerte darüber werden weiß', snever: 'Diese Wörter nie vorschlagen',
     sneverhint: 'Nur Alltagswörter, die fälschlich vorgeschlagen werden (z. B. ein gewöhnliches Hauptwort). Nie Namen eintragen: ein Name auf dieser Liste würde nicht mehr gefunden.',
+    nshow: 'Liste anzeigen', nhide: 'Liste ausblenden', slook: 'Aussehen der Seiten (Standard beim Speichern)',
     sneverempty: 'Noch keine Wörter. Benutzen Sie ⊘ neben einem gefundenen Namen oder Ort.', ssave: 'Einstellungen speichern', sreset: 'Zurücksetzen', cancel: 'Abbrechen',
     sstored: 'Einstellungen bleiben nur auf diesem Gerät (kein Dokumentinhalt).',
     never: '⊘', nevertip: 'Dieses Wort nie vorschlagen', neverq: 'Dieses Wort nie mehr vorschlagen (auf diesem Gerät)? Nur für Alltagswörter, nie für Namen:',
@@ -115,14 +117,15 @@ const WHY_DE = {'after Herr/Frau': 'nach Herr/Frau', 'after Dr./Prof.': 'nach Dr
   'same word found elsewhere in the file': 'dasselbe Wort an anderer Stelle der Datei gefunden', 'name list (from the language model)': 'Namensliste (aus dem Sprachmodell)', 'pattern': 'Muster', 'your search word': 'Ihr Suchwort', 'drawn by hand': 'von Hand gezeichnet', 'you tapped this word': 'von Ihnen angetippt', 'still readable after saving': 'nach dem Speichern noch lesbar'};
 let lang = (() => { try { return localStorage.getItem('lang') || (navigator.language.startsWith('de') ? 'de' : 'en'); } catch { return 'de'; } })();
 // Settings live on this device (localStorage), every value checked. Never document content: only the
-// tick defaults, label/box style, black-and-white threshold and the "never propose" everyday words.
-const SET_DEFAULT = {ticks: null, label_style: 'words', box_style: 'black', bw_threshold: 150, never: []};
+// tick defaults, label/box style, look of the pages, black-and-white threshold and the "never propose" everyday words.
+const SET_DEFAULT = {ticks: null, label_style: 'words', box_style: 'black', look: 'gray', bw_threshold: 150, never: []};
 function cleanSettings(raw) {
   const o = {...SET_DEFAULT, never: []};
   if (!raw || typeof raw !== 'object') return o;
   if (raw.ticks && typeof raw.ticks === 'object') o.ticks = Object.fromEntries(Object.entries(raw.ticks).filter(([k, v]) => /^[a-z]{2,12}$/.test(k) && typeof v === 'boolean'));
   if (['words', 'short', 'xx'].includes(raw.label_style)) o.label_style = raw.label_style;
   if (['black', 'white'].includes(raw.box_style)) o.box_style = raw.box_style;
+  if (['gray', 'bw', 'color'].includes(raw.look)) o.look = raw.look;
   if (Number.isInteger(raw.bw_threshold) && raw.bw_threshold >= 80 && raw.bw_threshold <= 230) o.bw_threshold = raw.bw_threshold;
   if (Array.isArray(raw.never)) o.never = [...new Set(raw.never.filter(w => typeof w === 'string').map(w => w.trim().slice(0, 60)).filter(Boolean))].slice(0, 500);
   return o;
@@ -463,11 +466,11 @@ function addHit(list, i, s, e, kind, w, common) {
 $('#bFind').onclick = find; $('#term').onkeydown = e => { if (e.key === 'Enter') find(); };
 function find(word, stay) {
   const term = (typeof word === 'string' ? word : $('#term').value).trim(); if (!term || !doc) return 0;
-  const rx = D.termRegex(term), list = [];
-  pages.forEach((p, i) => { for (const m of p.text.matchAll(rx)) addHit(list, i, m.index, m.index + m[0].length, 'search', 'your search word'); });
+  const rx = D.termRegex(term), list = []; let seen = 0;
+  pages.forEach((p, i) => { for (const m of p.text.matchAll(rx)) { seen++; addHit(list, i, m.index, m.index + m[0].length, 'search', 'your search word'); } });
   if (list.length) remember();
   hits.push(...list); renderList(); renderOv();
-  status(list.length ? `„${term}“: ${list.length} ${t('hits')}` : t('none'));
+  status(list.length ? `„${term}“: ${list.length} ${t('hits')}` : seen ? `„${term}“: ${t('already')}` : t('none'));
   if (list.length && !stay) showPage(list[0].page);
   return list.length;
 }
@@ -632,11 +635,12 @@ $('#bSave').onclick = () => {
   $('#card').innerHTML = `<h2>${esc(t('savetitle'))}</h2>
     <p><b>${marked.length}</b> ${esc(t('willsave'))}${tagsOn() ? ', ' + esc(t('withtags')) : ''}.</p>
     <h3 class="sh">${esc(t('look'))}</h3>
-    <label class="chk"><input type="radio" name="look" value="gray" checked> ${esc(t('lgray'))}</label>
+    <label class="chk"><input type="radio" name="look" value="gray"> ${esc(t('lgray'))}</label>
     <label class="chk"><input type="radio" name="look" value="bw"> <span>${esc(t('lbw'))}<br><span class="hint">${esc(t('lbwhint'))}</span></span></label>
     <label class="chk"><input type="radio" name="look" value="color"> ${esc(t('lcolor'))}</label>
     <p class="hint">${esc(t('estsize'))}: <b id="est">${esc(t('estwork'))}</b></p>
     <div class="btns"><button class="btn" id="mx">${esc(t('cancel'))}</button><button class="btn primary" id="mgo">${esc(t('go2'))}</button></div>`;
+  document.querySelector(`#card input[name=look][value=${SET.look}]`).checked = true;      // the standard from Settings
   $('#modal').hidden = false;
   $('#mx').onclick = () => { estN++; $('#modal').hidden = true; };
   document.querySelectorAll('#card input[name=look]').forEach(r => r.onchange = () => estimate(marked)); estimate(marked);
@@ -713,31 +717,37 @@ async function saveAs(marked, look) {
     }
     const result = await out.save({useObjectStreams: true});
     times.save = performance.now() - t0;
-    // check after saving: read the SAVED file again with OCR (marked pages) and look for the marked words
+    // check after saving: read the SAVED file again with OCR (ALL pages: a marked word may have been missed on a page without marks) and look for the marked words
     const t1 = performance.now(), check = await openPdf(result.slice());
-    const words = [...new Set(marked.filter(h => h.kind !== 'manual').map(h => h.text.trim()).filter(x => x.length >= 3))], mpages = [...new Set(marked.filter(h => h.kind !== 'manual').map(h => h.page))];
-    let leftover = 0, n = 0; const still = [];
-    for (const i of mpages) {
-      status(`${t('checking')} (${++n} ${t('of')} ${mpages.length})`); $('#prog').value = n; $('#prog').max = mpages.length;
-      const {canvas: c, k} = await renderPage(check, i, 300 / 72);
-      const read = await readCanvas(c, k), text = read.map(w => w.t).join(' '), spans = []; freeCanvas(c);
-      for (const w of words) for (const m of text.matchAll(D.termRegex(w))) { leftover++; spans.push([m.index, m.index + m[0].length]); }
-      still.push(...stillReadable(i, read, text, spans));
-    }
+    const words = [...new Set(marked.filter(h => h.kind !== 'manual').map(h => h.text.trim()).filter(x => x.length >= 3))];
+    let leftover = 0, stop = false; const still = [], unchecked = [], order = pages.map((p, i) => i), has = new Set(marked.map(h => h.page));
+    order.sort((a, b) => has.has(b) - has.has(a) || a - b);          // pages with marks first, in case the user stops
+    const sb = document.createElement('button'); sb.id = 'bStopCheck'; sb.className = 'btn small'; sb.textContent = t('stopcheck');
+    sb.onclick = () => { stop = true; sb.disabled = true; }; $('#topbar').appendChild(sb);
+    try {
+      for (const [n, i] of order.entries()) {
+        if (stop) { unchecked.push(i + 1); continue; }
+        status(`${t('checking')} (${n + 1} ${t('of')} ${order.length})`); $('#prog').value = n; $('#prog').max = order.length;
+        try {
+          const {canvas: c, k} = await renderPage(check, i, 300 / 72), read = await readCanvas(c, k), {text, map} = buildText(read), spans = []; freeCanvas(c);
+          for (const w of words) for (const s of D.leftIn(w, text)) { leftover++; spans.push(s); }
+          still.push(...stillReadable(i, read, text, map, spans));
+        } catch (err) { console.warn('check: a page could not be read'); unchecked.push(i + 1); }     // never "passed" for a page nobody read
+      }
+    } finally { sb.remove(); }
     closePdf(check);
     times.check = performance.now() - t1; $('#prog').hidden = true; renderTimes(); status(t('ready'));
     const unread = pages.map((p, i) => (p.kind === 'scan' && (p.ocr === 'failed' || p.blank || !p.words.length)) ? i + 1 : 0).filter(Boolean);
-    showResult(result, leftover, still, unread, marked.some(h => h.kind === 'manual'), tagsOn() && marked.some(h => boxTag(h)));
+    showResult(result, leftover, still, unread, unchecked.sort((a, b) => a - b), marked.some(h => h.kind === 'manual'), tagsOn() && marked.some(h => boxTag(h)));
   } catch (err) { $('#prog').hidden = true; status(''); showError(err.message || err); }
 }
 // where marked words can still be read, for the list the user can open (on screen only)
-function stillReadable(page, read, text, spans) {
-  const at = []; let pos = 0; for (const w of read) { at.push([pos, pos + w.t.length]); pos += w.t.length + 1; }
+function stillReadable(page, read, text, map, spans) {
   const out = []; let end = -1;
   for (const [s, e] of spans.sort((a, b) => a[0] - b[0] || b[1] - a[1])) {
     if (e <= end) continue; end = e;                          // "Yilmaz" inside "Murat Yilmaz": listed once
     const lines = new Map();
-    read.forEach((w, j) => { if (at[j][0] < e && at[j][1] > s) { const r = lines.get(w.line); lines.set(w.line, r ? [Math.min(r[0], w.b[0]), Math.min(r[1], w.b[1]), Math.max(r[2], w.b[2]), Math.max(r[3], w.b[3])] : [...w.b]); } });
+    new Set(map.slice(s, e).filter(j => j >= 0)).forEach(j => { const w = read[j]; { const r = lines.get(w.line); lines.set(w.line, r ? [Math.min(r[0], w.b[0]), Math.min(r[1], w.b[1]), Math.max(r[2], w.b[2]), Math.max(r[3], w.b[3])] : [...w.b]); } });
     const p = pages[page];
     out.push({page, text: text.slice(s, e), rects: [...lines.values()].map(r => { const pad = Math.max(1, 0.15 * Math.min(r[3] - r[1], r[2] - r[0])); return [Math.max(0, r[0] - pad), Math.max(0, r[1] - pad), Math.min(p.w, r[2] + pad), Math.min(p.h, r[3] + pad)]; })});
   }
@@ -774,7 +784,7 @@ async function showStill(x) {
   d.className = 'box flash'; d.style.cssText = `left:${100 * r[0] / p.w}%;top:${100 * r[1] / p.h}%;width:${100 * (r[2] - r[0]) / p.w}%;height:${100 * (r[3] - r[1]) / p.h}%;pointer-events:none`;
   ov.appendChild(d); d.scrollIntoView({block: 'center', inline: 'center'});
 }
-function showResult(result, leftover, still, unread, drawn, tagged) {
+function showResult(result, leftover, still, unread, unchecked, drawn, tagged) {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   const name = `redacted_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.pdf`;
   const url = URL.createObjectURL(new Blob([result], {type: 'application/pdf'}));
@@ -782,7 +792,8 @@ function showResult(result, leftover, still, unread, drawn, tagged) {
   const file = new File([result], name, {type: 'application/pdf'});
   const canShare = !!(navigator.canShare && navigator.canShare({files: [file]}));
   $('#card').innerHTML = `<h2>${esc(t('created'))}</h2>
-    <p class="${leftover ? 'bad' : 'ok'}">${leftover ? '⚠ ' + esc(t('problems')) : '✓ ' + esc(t('passed'))}</p>
+    <p class="${leftover || unchecked.length ? 'bad' : 'ok'}">${leftover ? '⚠ ' + esc(t('problems')) : unchecked.length ? '⚠ ' + esc(t('incomplete')) : '✓ ' + esc(t('passed'))}</p>
+    ${unchecked.length ? `<p class="bad">${esc(t('unchecked'))}: ${unchecked.join(', ')}</p>` : ''}
     ${leftover ? `<p class="bad">${leftover} ${esc(t('leftover'))}</p>` : ''}
     ${still.length ? `<button class="btn small" id="mstill">${esc(t('showw'))}</button><div id="stillbox"></div>` : ''}
     ${unread.length ? `<p class="bad">⚠ ${esc(t('unread'))}: ${unread.join(', ')}</p>` : ''}
@@ -807,16 +818,21 @@ function openSettings() {
   $('#card').innerHTML = `<h2>${esc(t('stitle'))}</h2>
     <h3 class="sh">${esc(t('sdefaults'))}</h3><div class="cols">${kl.map(k => `<label class="chk"><input type="checkbox" data-d="${k.key}" ${def[k.key] ? 'checked' : ''}> ${esc(t(k.key))}</label>`).join('')}</div>
     <h3 class="sh">${esc(t('slabel'))}</h3>${radio('label_style', 'words', t('lwords'))}${radio('label_style', 'short', t('lshort'))}${radio('label_style', 'xx', t('lxx'))}
+    <h3 class="sh">${esc(t('slook'))}</h3>${radio('look', 'gray', t('lgray'))}${radio('look', 'bw', t('lbw'))}${radio('look', 'color', t('lcolor'))}
+    <p class="hint">${esc(t('lbw').split(':')[0])}: ${esc(t('lbwhint'))}</p>
     <h3 class="sh">${esc(t('sbox'))}</h3>${radio('box_style', 'black', t('bblack'))}${radio('box_style', 'white', t('bwhite'))}
     <h3 class="sh">${esc(t('sbw'))}: <b id="thv">${SET.bw_threshold}</b></h3>
     <input type="range" id="th" min="80" max="230" step="5" value="${SET.bw_threshold}"><canvas id="thp" hidden></canvas>
-    <h3 class="sh">${esc(t('snever'))}</h3><p class="hint">${esc(t('sneverhint'))}</p><div id="nev"></div>
+    <h3 class="sh">${esc(t('snever'))}</h3><p class="hint">${esc(t('sneverhint'))}</p><button class="btn small" id="nevtog"></button><div id="nev"></div>
     <p class="hint">${esc(t('sstored'))}</p>
     <div class="btns"><button class="btn" id="sreset">${esc(t('sreset'))}</button><button class="btn" id="mx">${esc(t('cancel'))}</button><button class="btn primary" id="sok">${esc(t('ssave'))}</button></div>`;
+  let open = false;                           // the word list stays folded until asked for
   const drawNever = () => {
-    $('#nev').innerHTML = never.length ? never.map((w, i) => `<span class="chip">${esc(w)} <button data-i="${i}" title="${esc(t('del'))}">✕</button></span>`).join('') : `<span class="hint">${esc(t('sneverempty'))}</span>`;
+    $('#nevtog').hidden = !never.length; $('#nevtog').textContent = open ? t('nhide') : `${t('nshow')} (${never.length})`;
+    $('#nev').innerHTML = never.length ? !open ? '' : never.map((w, i) => `<span class="chip">${esc(w)} <button data-i="${i}" title="${esc(t('del'))}">✕</button></span>`).join('') : `<span class="hint">${esc(t('sneverempty'))}</span>`;
     $('#nev').querySelectorAll('button').forEach(b => b.onclick = () => { never.splice(+b.dataset.i, 1); drawNever(); });
   };
+  $('#nevtog').onclick = () => { open = !open; drawNever(); };
   drawNever();
   // preview of the page on screen in black and white
   const thPreview = () => {
@@ -836,6 +852,7 @@ function openSettings() {
       ticks: Object.fromEntries([...document.querySelectorAll('[data-d]')].map(i => [i.dataset.d, i.checked])),
       label_style: document.querySelector('input[name=label_style]:checked').value,
       box_style: document.querySelector('input[name=box_style]:checked').value,
+      look: document.querySelector('#card input[name=look]:checked').value,
       bw_threshold: +$('#th').value, never});
     storeSettings(); if (oldStyle !== SET.label_style) relabel();
     $('#modal').hidden = true; renderList(); renderOv();

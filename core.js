@@ -63,6 +63,32 @@ async function pictureNeedsOcr(page, vp, words) {
   return typed < 800 * Math.min(1, share);
 }
 
+// Some programs store every visible hyphen as a "soft hyphen" (U+00AD). pdf.js leaves these out of the text, so
+// "Müller-Lüdenscheidt" would arrive as "MüllerLüdenscheidt" and "Kowal-" (end of line) as "Kowal". The drawing
+// commands still have them: both are walked through letter by letter, and the hyphens are put back.
+// texts: the words as pdf.js gave them, glyphs: the letters as drawn. -> the words with their hyphens
+const plain = s => s.normalize('NFKD').replace(/[\s\p{Cf}]/gu, '');
+export function lostHyphens(texts, glyphs) {
+  const at = []; let drawn = '';
+  glyphs.forEach((g, n) => {
+    if (g !== '\u00ad') { drawn += plain(g); return; }
+    const before = glyphs[n - 1], after = glyphs[n + 1];
+    if (before && plain(before) && !(after && /^\s+$/.test(after) && !/\p{L}$/u.test(before))) at.push(drawn.length);     // not a dash between spaces
+  });
+  if (!at.length || texts.map(plain).join('') !== drawn) return texts;      // the two do not match: change nothing
+  let pos = 0;
+  return texts.map(t => {
+    let out = '';
+    for (const c of t) { out += c; const n = plain(c).length; pos += n; if (n && at.includes(pos)) out += '-'; }
+    return out;
+  });
+}
+async function drawnGlyphs(page) {
+  const {OPS} = pdfjsLib, ops = await page.getOperatorList(), out = [];
+  ops.fnArray.forEach((fn, n) => { if (fn === OPS.showText) for (const g of ops.argsArray[n][0]) if (g && typeof g === 'object') out.push(g.unicode || ''); });
+  return out;
+}
+
 // typed words of a page, in page points, and whether the page (also) needs OCR
 export async function readTyped(doc, i) {
   const page = await doc.getPage(i + 1), vp = page.getViewport({scale: 1}), tc = await page.getTextContent();
@@ -89,10 +115,15 @@ export async function readTyped(doc, i) {
         const ps = [pt(b[0], b[1]), pt(b[2], b[1]), pt(b[2], b[3]), pt(b[0], b[3])];
         b = [Math.min(...ps.map(p => p[0])), Math.min(...ps.map(p => p[1])), Math.max(...ps.map(p => p[0])), Math.max(...ps.map(p => p[1]))];
       }
-      words.push({t: mm[0], b, line});
+      // u + separate dots = one "ü"; the "soft hyphen" some programs write for every visible hyphen = "-"
+      const t = mm[0].normalize('NFC').replace(/\u00ad/g, '-'), prev = words[words.length - 1];
+      if (/^\p{M}/u.test(t) && prev && prev.line === line) {        // the dots came as a text piece of their own
+        prev.t = (prev.t + t).normalize('NFC'); prev.b = [Math.min(prev.b[0], b[0]), Math.min(prev.b[1], b[1]), Math.max(prev.b[2], b[2]), Math.max(prev.b[3], b[3])];
+      } else words.push(turned ? {t, b, line, turned} : {t, b, line});
     }
     if (it.hasEOL) line++;
   }
+  if (words.length) lostHyphens(words.map(w => w.t), await drawnGlyphs(page)).forEach((x, n) => { words[n].t = x; });
   return {words, scan: words.map(w => w.t).join('').length < 20 || await pictureNeedsOcr(page, vp, words)};
 }
 // words of a page made on a computer; null if the page needs OCR
@@ -115,16 +146,41 @@ export function mergeTyped(ocr, typed) {
   return out;
 }
 
+// "Vor- und Nachname": the hyphen stands for a missing part, the word is complete (redact_engine.py _NOT_JOINED)
+const NOT_JOINED = new Set(['und', 'oder', 'bzw', 'sowie', 'bis', 'u', 'o', 'als', 'noch', 'aber', 'statt', 'wie', 'auch', 'sondern']);
+// is b the word that starts the line below the line ending with a (and not the next column at the same height)?
+function continues(a, line) {
+  const b = line[0].b; if (a.turned) return true;                    // sideways: only "directly next in the text" can be checked
+  const h = Math.max(1e-6, Math.min(a.b[3] - a.b[1], b[3] - b[1])), down = (b[1] + b[3]) / 2 - (a.b[1] + a.b[3]) / 2;
+  return down > 0.5 * h && down < 3 * h && Math.max(...line.map(w => w.b[2])) > a.left - 3 * h && b[0] < a.b[2];
+}
 // words -> page text + for each character the word it belongs to (-1 = space). Like the Mac version
 // (redact_engine.page_chars), line ends become a space, so a name wrapped onto the next line is still
-// found; a new block of text (OCR) adds a second space.
+// found; a new block of text (OCR) adds a second space. A word divided at the end of a line is put together
+// again ("Kowal-" + "ski" = "Kowalski"; "Müller-" + "Lüdenscheidt" keeps its hyphen).
 export function buildText(words) {
-  let text = '', last = null; const map = [];
-  words.forEach((w, k) => {
-    if (text) { const sep = last && w.block !== last.block ? '  ' : ' '; text += sep; for (const _ of sep) map.push(-1); }
-    for (let c = 0; c < w.t.length; c++) { text += w.t[c]; map.push(k); }
-    last = w;
-  });
+  const lines = [];
+  words.forEach((w, k) => { const l = lines[lines.length - 1]; if (l && l[0].line === w.line && l[0].block === w.block) l.push({...w, k}); else lines.push([{...w, k}]); });
+  let text = '', last = null, glue = false; const map = [];
+  const put = (w, t) => {
+    if (text && !glue) { const sep = last && w.block !== last.block ? '  ' : ' '; text += sep; for (const _ of sep) map.push(-1); }
+    for (let c = 0; c < t.length; c++) { text += t[c]; map.push(w.k); }
+    last = w; glue = false;
+  };
+  while (lines.length) {
+    const line = lines.shift(), end = line[line.length - 1], m = /^(.*\p{L})[-‐\u00ad]$/u.exec(end.t);
+    let next = -1;
+    if (m) {
+      const a = {...end, left: Math.min(...line.map(w => w.b[0]))};
+      for (let n = 0; n < Math.min(lines.length, a.turned ? 1 : 60); n++) if (continues(a, lines[n])) { next = n; break; }
+    }
+    const word = next < 0 ? '' : (/^\p{L}+/u.exec(lines[next][0].t) || [''])[0], small = !!word && word[0] === word[0].toLowerCase();
+    line.forEach((w, j) => {
+      const join = word && j === line.length - 1 && !(small && NOT_JOINED.has(word));
+      put(w, join && small ? m[1] : w.t); glue = !!join;
+    });
+    if (glue) lines.unshift(...lines.splice(next, 1));
+  }
   return {text, map};
 }
 
