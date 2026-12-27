@@ -122,7 +122,7 @@ export function makeDetector(R) {
       if (ROLE_SURNAMES.has(name) && (lead.startsWith('Vorsitzende') || ROLE_SURNAMES.has(lead) || !/^[\p{L}\p{N}_-]+:?\s/u.test(whole))) return false;
     }
     if (why === 'rank' || why === 'party' || why === 'list') {
-      if (COMMON.has(name.toLowerCase())) return true;
+      if (COMMON.has(name.toLowerCase()) || (why === 'rank' && SURW.has(name) && !['Land', 'Kreis', 'Haus'].includes(name))) return true;
       if (towns.has(name) || REGIONS.has(name) || STARTERS.has(name.split(/[\s-]/)[0]) || /(?:gericht|amt|kasse|versicherung|verband|GmbH)$/i.test(name)) return false;
     }
     return true;
@@ -225,6 +225,7 @@ export function makeDetector(R) {
         if (!text.startsWith(name, m.index)) continue;
         let end = m.index + name.length; const suf = /^(?:er|s)?/.exec(text.slice(end, end + 2))[0];
         if (!name.includes(' ') && suf) end += suf.length;
+        if (end - m.index > name.length && text.slice(end - 2, end) === 'er' && METHOD_AFTER.test(text.slice(end, end + 80))) break;   // "Freiburger Persönlichkeitsinventar"
         if (!WORDCH.test(text.slice(end, end + 1))) { out.push([m.index, end, 'Place', 'town']); break; }
       }
     }
@@ -283,6 +284,82 @@ export function makeDetector(R) {
     if (FIRST.has(w)) return true;
     return !(NOUN_PARTS.test(w) || DRUG_END.test(w));
   }
+  // --- ordinary words that only look like a name (names.py ordinary_word, core_name, clean_span; without word meanings) ---
+  const TERMS = S('terms'), SURW = S('surname_words'), PUBLIC = S('public_people'), CUED = S('cued'), HARD = S('hard_cues'),
+    TERM_START = new RegExp('^(?:' + R.term_starts.map(w => w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|') + ')', 'u'),
+    MED_END = T('MED_END'), GLUED = T('GLUED'), METHOD = T('METHOD'), NOUN_BEFORE = T('NOUN_BEFORE'), METHOD_AFTER = T('METHOD_AFTER'), PLAIN_END = T('PLAIN_END'), EVERYDAY = S('common_words'),
+    FINDING_AFTER = T('FINDING_AFTER'), ITEM_BEFORE = T('ITEM_BEFORE'), ITEM_AFTER = T('ITEM_AFTER'), TAIL = T('TAIL'),
+    allUp = w => w === w.toUpperCase() && w !== w.toLowerCase(), known = new Map(), MARKS = '.,;:()_„“"\'/|*[]';
+  function ordinary(w, cued = false) {
+    const key = w + (cued ? '1' : '0'); if (known.has(key)) return known.get(key);
+    if (known.size > 50000) known.clear();
+    const r = ordinaryNow(w, cued); known.set(key, r); return r;
+  }
+  function ordinaryNow(w, cued) {
+    w = strip(w.replace(/[-‐]\s+/g, ''), MARKS + ' ');
+    if (!/\p{L}/u.test(w)) return true;
+    if (w.length > 1 && allUp(w)) { if (TERMS.has(w) || NOT_NAMES.has(w)) return true; w = w.split('-').map(cap).join('-'); }
+    if (GLUED.test(w)) return true;                              // "Erhabe": a lost space
+    if (TERMS.has(w) || TERM_START.test(w)) return !(cued && (SURW.has(w) || NAME_WORDS.has(w)));
+    if (w.includes('-')) {
+      const p = w.split('-').filter(Boolean); if (!p.length) return true;
+      if (p.length > 1 && p.every(x => ALL_FIRST.has(x))) return false;
+      const last = p[p.length - 1];
+      return (last.length > 2 && ordinary(last, cued)) || (p[0].length > 3 && (TERMS.has(p[0]) || TERM_START.test(p[0])) && !cued) || p.every(x => ordinary(x, cued));
+    }
+    if (ALL_FIRST.has(w)) return false;
+    if (STOP.has(w) || NOT_NAMES.has(w) || NOTP.has(w)) return !(cued && SURW.has(w));
+    if (NAME_WORDS.has(w) || (cued && (SURW.has(w) || COMMON.has(w.toLowerCase())))) return false;
+    return EVERYDAY.has(w) || NOUN_PARTS.test(w) || DRUG_END.test(w) || (w.length >= 8 && MED_END.test(w)) || (w.length >= 9 && PLAIN_END.test(w));
+  }
+  // the part of a find that can be a name; null: none of it (names.py core_name)
+  function coreName(t, cued) {
+    if (PUBLIC.has(t.trim().replace(/\s+/g, ' '))) return null;
+    if (/\p{L}[-‐]\s+[a-zäöüß]/u.test(t) && t.trim().split(/\s+/).length === 2) return ordinary(t, cued) ? null : [0, t.length];
+    if (METHOD.test(t)) return null;
+    const toks = [...t.matchAll(/\S+/g)].map(m => [m.index, m.index + m[0].length, strip(m[0], MARKS)]);
+    const good = toks.map(([, , w], k) => w.length > 2 && isUpper(w[0]) && !/[\d.]/.test(w) && !ordinary(w, cued)
+      && !(allUp(w) && w.length <= 4 && !ALL_FIRST.has(cap(w)) && !NAME_WORDS.has(cap(w)) && !cued) ? k : -1).filter(k => k >= 0);
+    if (!good.length) return cued && toks.some(([, , w]) => w.length === 2 && w === cap(w)) ? [0, t.length] : null;
+    let i = good[0];
+    while (i > 0 && (/^\p{Lu}\.?(?:-?\p{Lu}\.?)?$/u.test(toks[i - 1][2]) || PARTICLES.has(toks[i - 1][2].toLowerCase()))) i--;
+    return [toks[i][0], toks[good[good.length - 1]][1]];
+  }
+  // "Murphy negativ", "Spiriva 18 µg", one item in a row of medical words (names.py not_by_context)
+  const isTerm = w => TERMS.has(w) || TERM_START.test(w) || DRUG_END.test(w);
+  function notByContext(text, s, e) {
+    const after = text.slice(e, e + 80); if (FINDING_AFTER.test(after)) return true;
+    const a = ITEM_BEFORE.exec(text.slice(Math.max(0, s - 60), s)), b = ITEM_AFTER.exec(after);
+    return !!(a && b && isTerm(a[1]) && isTerm(b[1]));
+  }
+  function cleanSpan(text, sp) {
+    let [s, e, cat, src] = sp, t = text.slice(s, e);
+    if (cat === 'Name') {
+      const tail = TAIL.exec(t);                                 // "Frau Wehrmann zu Kontakten": the name ends before "zu"
+      if (tail && ordinary(tail[1], true)) { e = s + tail.index; t = t.slice(0, tail.index); sp = [s, e, cat, src]; }
+      if (PUBLIC.has(t.replace(/\s+/g, ' '))) return null;
+      if (HARD.has(src)) return sp;
+      if ((src === 'namelist' || src === 'firstalone') && notByContext(text, s, e)) return null;
+      if (src === 'firstalone') {                                // "LAVI", "PIA": an abbreviation, unless its neighbours are capitals too
+        const near = /[\p{L}\p{N}_-]*[^\p{L}\p{N}_]{0,3}$/u.exec(text.slice(Math.max(0, s - 25), s))[0] + ' ' + /^[^\p{L}\p{N}_]{0,3}[\p{L}\p{N}_-]*/u.exec(text.slice(e, e + 25))[0];
+        return TERMS.has(t) || (allUp(t) && t.length <= 4 && !/(?<![\p{L}\p{N}_])\p{Lu}{3,}(?![\p{L}\p{N}_])/u.test(near)) ? null : sp;
+      }
+      const c = coreName(t, CUED.has(src));
+      return c ? [s + c[0], s + c[1], cat, src] : null;
+    }
+    if (cat === 'Place') {
+      if (t.startsWith('London') && text.slice(0, s).endsWith('Turm von ')) return null;
+      if (src === 'town' && TERMS.has(t)) return null;
+      if (['residence', 'residence2', 'authority', 'zip'].includes(src)) {
+        if (REGIONS.has(t) || towns.has(t.split(/[\s-]/)[0]) || knownPlace(t)) return sp;
+        const w = (t.match(/\p{L}[\p{L}\p{N}_-]+/gu) || []).filter(x => isUpper(x[0]));
+        return w.every(x => ordinary(x)) ? null : sp;
+      }
+    }
+    return sp;
+  }
+  const spreadOk = (w, src) => CUED.has(src) || HARD.has(src) || !ordinary(w);
+  const nounUse = (text, start, term) => !COMMON.has(term.toLowerCase()) && ordinary(term) && NOUN_BEFORE.test(text.slice(Math.max(0, start - 30), start));
   function namePlausible(t, surname = false) {
     const words = t.split(/[\s,]+/).map(w => strip(w, '.,;:()')).filter(Boolean);
     while (words.length && (STOP.has(words[0]) || TITLE.has(words[0])) && !(surname && ROLE_SURNAMES.has(words[0]))) words.shift();
@@ -321,14 +398,14 @@ export function makeDetector(R) {
     if (!wantN && !wantP) return res;
     const seen = new Map(), withPart = new Map(), partName = new RegExp(X.PART_NAME.source, 'u'), clean = texts.map(text => {
       const out = [];
-      for (let [s0, e0, cat, src] of merge([...(wantN ? [...nameSpans(text), ...nameWordSpans(text)] : []), ...(wantP ? placeSpans(text) : [])].map(x => x[2] === 'Name' ? trimName(text, x) : x).filter(x => x[2] === 'Address' || nameStartOk(text.slice(x[0], x[1]), x[3])))) {
+      for (let [s0, e0, cat, src] of merge([...(wantN ? [...nameSpans(text), ...nameWordSpans(text)] : []), ...(wantP ? placeSpans(text) : [])].map(x => x[2] === 'Name' ? trimName(text, x) : x).filter(x => x[2] === 'Address' || nameStartOk(text.slice(x[0], x[1]), x[3])).map(x => cleanSpan(text, x)).filter(Boolean))) {
         while (e0 > s0 && '.,;:)('.includes(text[e0 - 1])) e0--;
         const t = text.slice(s0, e0).trim();
         if ((t.length < 2 && src !== 'initials') || /^\d+$/.test(t)) continue;
         if (!t.includes(' ') && (STOP.has(rstrip(t, '.')) || TITLE.has(rstrip(t, '.'))) && !(ROLE_SURNAMES.has(t) && SURNAME_SOURCES.has(src))) continue;
         if (cat === 'Name' && !namePlausible(t, SURNAME_SOURCES.has(src))) continue;      // "Ans Telefon", "Lorazepam"
         out.push([s0, e0, cat, src]);
-        const terms = cat === 'Name' ? t.split(/\s+/).map(w => strip(w, '.,;:()')).filter(w => w.length >= 3 && isUpper(w[0]) && !w.includes('.') && nameWordOk(w))
+        const terms = cat === 'Name' ? t.split(/\s+/).map(w => strip(w, '.,;:()')).filter(w => w.length >= 3 && isUpper(w[0]) && !w.includes('.') && nameWordOk(w) && spreadOk(w, src))
           : cat === 'Place' ? (t.length >= 4 ? [t] : []) : [];
         const whole = cat === 'Name' && partName.exec(t);        // "van den Berg" as a whole (names.py particle_name)
         if (whole) withPart.set(norm(whole[0]), [whole[0].replace(/\s+/g, ' '), cat]);
@@ -336,12 +413,12 @@ export function makeDetector(R) {
       }
       return out;
     });
-    const rxs = [...withPart.values(), ...seen.values()].map(([w, cat]) => [termRegex(w), cat, !isUpper(w[0])]);
+    const rxs = [...withPart.values(), ...seen.values()].map(([w, cat]) => [termRegex(w), cat, !isUpper(w[0]), w]);
     texts.forEach((text, p) => {          // other mentions of a found name or place, on every page
       const taken = [...clean[p]];
-      for (const [rx, cat, part] of rxs) for (const m of text.matchAll(rx)) {
+      for (const [rx, cat, part, term] of rxs) for (const m of text.matchAll(rx)) {
         const a = m.index, b = m.index + m[0].length;
-        if (b > a && (isUpper(text[a]) || part) && !taken.some(([x, y]) => a < y && b > x)) taken.push([a, b, cat, 'mention']);
+        if (b > a && (isUpper(text[a]) || part) && !(cat === 'Name' && nounUse(text, a, term)) && !taken.some(([x, y]) => a < y && b > x)) taken.push([a, b, cat, 'mention']);
       }
       for (const [s, e, cat, src] of taken.sort((a, b) => a[0] - b[0])) {
         const t = text.slice(s, e);
