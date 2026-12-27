@@ -50,6 +50,8 @@ const T = {
     lcolor: 'keep colour (larger file)', willsave: 'mark(s) will be blacked out', withtags: 'with labels such as [Person A] (a label too long for its box is left out)',
     go2: 'Save', drawnnot: 'Drawn areas are covered but cannot be checked automatically: look at them yourself.',
     tagkey: 'The key (who is who) exists only in this app while it is open. It is not in the PDF.',
+    epass: 'This PDF is protected with a password. Save a copy without a password first, then open the copy.', ebad: 'This file is damaged or is not a PDF.', eempty: 'This file is empty.',
+    ekept: 'The file from before is still open.', redow: 'Redo',
     settingsw: 'Settings', undow: ' Undo', save2: 'Save', starttitle: 'Black out personal data in a PDF',
     st1: 'Open', st1d: 'a PDF from your files. It stays on this device.',
     st2: 'Check', st2d: 'the proposals. Add missing words with "Find a word" or draw a box.',
@@ -99,6 +101,8 @@ const T = {
     lcolor: 'Farbe behalten (größere Datei)', willsave: 'Markierung(en) werden geschwärzt', withtags: 'mit Platzhaltern wie [Person A] (ein Platzhalter, der nicht in seinen Kasten passt, wird weggelassen)',
     go2: 'Speichern', drawnnot: 'Gezeichnete Bereiche werden verdeckt, können aber nicht automatisch geprüft werden: bitte selbst ansehen.',
     tagkey: 'Die Zuordnung (wer wer ist) gibt es nur in dieser App, solange sie offen ist. Sie steht nicht in der PDF.',
+    epass: 'Diese PDF ist mit einem Passwort geschützt. Speichern Sie zuerst eine Kopie ohne Passwort und öffnen Sie dann die Kopie.', ebad: 'Diese Datei ist beschädigt oder keine PDF.', eempty: 'Diese Datei ist leer.',
+    ekept: 'Die Datei von vorher ist noch geöffnet.', redow: 'Wiederholen',
     settingsw: 'Einstellungen', undow: ' Rückgängig', save2: 'Speichern', starttitle: 'Persönliche Daten in einer PDF schwärzen',
     st1: 'Öffnen', st1d: 'Sie eine PDF aus Ihren Dateien. Sie bleibt auf diesem Gerät.',
     st2: 'Prüfen', st2d: 'Sie die Vorschläge. Fehlendes mit „Wort suchen“ ergänzen oder einen Kasten zeichnen.',
@@ -156,7 +160,7 @@ window.addEventListener('unhandledrejection', e => showError((e.reason && (e.rea
 let D = null;                     // detector made from data/rules.json
 let origBytes = 0;                // size of the opened file (for the size line in the save dialog)
 let doc = null, pages = [], cur = 0, scale = 1, hits = [], nid = 1, ocrBusy = false, ticks = null;
-let undoStack = [], drawMode = false, tapMode = false;
+let undoStack = [], redoStack = [], drawMode = false, tapMode = false;
 const tags = new Map(), tagEdited = new Set();     // label per value ("kowalski" -> "[Person A]"); exists only in this page
 // Same person, same label: "Yilmaz" and "Murat Yilmaz" may be one person, but relatives share surnames, so the
 // program only asks. Links live in the page's memory, like the labels.
@@ -168,66 +172,104 @@ function namePartFits(a,b){return a===b||a+'s'===b||b+'s'===a||(a.length===1&&b.
 // every part of a occurs in b, at least one of them written out
 function nameWithin(a,b){return a.length>0&&a.length<=b.length&&a.every(w=>b.some(x=>namePartFits(w,x)))&&a.some(w=>w.length>2&&b.some(x=>x.length>2&&namePartFits(w,x)))}
 function rootKey(k){const seen = new Set();while(sameAs.has(k)&&!seen.has(k)){seen.add(k);k=sameAs.get(k)}return k}
-// undo: remember the marks before every change (up to 60 steps)
-function remember() { undoStack.push({hits: hits.map(h => ({...h})), tags: new Map(tags), edited: new Set(tagEdited), same: [...sameAs], other: [...notSame]}); if (undoStack.length > 60) undoStack.shift(); updUndo(); }
-function undo() {
-  const st = undoStack.pop(); if (!st) return;
+// undo: remember the marks before every change (up to 60 steps); redo: the steps taken back
+const snapshot = () => ({hits: hits.map(h => ({...h})), tags: new Map(tags), edited: new Set(tagEdited), same: [...sameAs], other: [...notSame]});
+function remember() { undoStack.push(snapshot()); if (undoStack.length > 60) undoStack.shift(); redoStack = []; updUndo(); }
+function step(from, to) {
+  const st = from.pop(); if (!st) return;
+  to.push(snapshot());
   hits = st.hits; tags.clear(); st.tags.forEach((v, k) => tags.set(k, v)); tagEdited.clear(); st.edited.forEach(k => tagEdited.add(k));
   sameAs.clear(); st.same.forEach(([k, v]) => sameAs.set(k, v)); notSame.clear(); st.other.forEach(k => notSame.add(k));
   renderList(); renderOv(); updUndo();
 }
-function updUndo() { $('#bUndo').disabled = !undoStack.length; }
+const undo = () => step(undoStack, redoStack), redo = () => step(redoStack, undoStack);
+function updUndo() { $('#bUndo').disabled = !undoStack.length; $('#bRedo').disabled = !redoStack.length; }
 const times = {};
 
 // ---------------------------------------------------------------- open a PDF
+// The new file is read completely before it takes the place of the old one, in one go. Two counters keep files
+// apart: `asked` = files chosen (only the last one counts), `fileN` = the file on screen. Work that waits (reading
+// of scans) compares fileN after every wait and stops when another file has taken over: finds of one file must never
+// land on the pages of another.
+let asked = 0, fileN = 0, opening = false, saving = false;
+function updButtons() {
+  for (const id of ['bFind', 'bDetect', 'bDraw', 'bTap']) $('#' + id).disabled = !doc;
+  for (const id of ['bSave', 'bSave2']) $('#' + id).disabled = !doc || opening || saving;
+  $('#file').disabled = saving; document.querySelectorAll('label[for=file]').forEach(l => l.classList.toggle('off', saving));
+}
+function openError(err) {
+  const m = String((err && err.message) || err), n = err && err.name;
+  return n === 'PasswordException' ? t('epass') : n === 'InvalidPDFException' ? t(/empty/i.test(m) ? 'eempty' : 'ebad') : m;
+}
 $('#file').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  $('#err').hidden = true; status(t('loading')); hits = []; undoStack = []; tags.clear(); tagEdited.clear(); sameAs.clear(); notSame.clear(); if ($('#bBackRes')) $('#bBackRes').remove(); updUndo(); renderList(); for (const k in times) delete times[k];
-  if (doc) { closePdf(doc); doc = null; }
+  const f = e.target.files[0]; e.target.value = ''; if (!f || saving) return;
+  const me = ++asked, gone = () => me !== asked; let nd = null;
+  $('#err').hidden = true; status(t('loading')); if ($('#bBackRes')) $('#bBackRes').remove();
+  opening = true; updButtons();
   try {
     const t0 = performance.now();
-    const raw = new Uint8Array(await f.arrayBuffer()); origBytes = raw.length;
-    doc = await openPdf(raw);
-    pages = (await pageSizes(doc)).map(s => ({...s, words: [], text: '', map: [], kind: 'text', ocr: 'no'}));
-    times.open = performance.now() - t0;
+    const raw = new Uint8Array(await f.arrayBuffer()), size = raw.length;
+    if (gone()) return;
+    if (!size) throw new Error(t('eempty'));
+    nd = await openPdf(raw);
+    const np = (await pageSizes(nd)).map(s => ({...s, words: [], text: '', map: [], kind: 'text', ocr: 'no'}));
     const t1 = performance.now();
-    for (let i = 0; i < pages.length; i++) {
-      const {words, scan} = await readTyped(doc, i);
+    for (let i = 0; i < np.length; i++) {
+      if (gone()) return;
+      const {words, scan} = await readTyped(nd, i);
       if (!scan) {
-        setWords(i, words); if (pages.length > 5) status(`${t('loading')} ${i + 1} ${t('of')} ${pages.length}`);
-        try { await tighten(doc, i, words); } catch { console.warn('box edges: page could not be drawn, wide boxes stay'); }
-      } else Object.assign(pages[i], {kind: 'scan', ocr: 'pending', typed: words});
+        setWords(np[i], words); if (np.length > 5 && !gone()) status(`${t('loading')} ${i + 1} ${t('of')} ${np.length}`);
+        try { await tighten(nd, i, words); } catch { console.warn('box edges: page could not be drawn, wide boxes stay'); }
+      } else Object.assign(np[i], {kind: 'scan', ocr: 'pending', typed: words});
     }
-    times.text = performance.now() - t1;
-  } catch (err) { status(''); showError(err.message || err); return; }
+    if (gone()) return;
+    // from here to runDetect without any wait: the old file goes, the new one comes
+    const old = doc; fileN++; doc = nd; nd = null; pages = np; origBytes = size; if (old) closePdf(old);
+    hits = []; undoStack = []; redoStack = []; tags.clear(); tagEdited.clear(); sameAs.clear(); notSame.clear();
+    for (const k in times) delete times[k];
+    times.open = t1 - t0; times.text = performance.now() - t1;
+    dropDraw(); ocrBusy = false; opening = false; $('#prog').hidden = true; status('');
+  } catch (err) {
+    if (gone()) return;
+    status(''); showError(openError(err) + (doc ? ' ' + t('ekept') : '')); return;
+  } finally {
+    if (nd) closePdf(nd);
+    if (!gone()) { opening = false; updButtons(); }
+  }
   $('#empty').hidden = true; $('#pages').hidden = false; $('#vbar').hidden = false;
-  for (const id of ['bSave', 'bSave2', 'bFind', 'bDetect', 'bDraw', 'bTap']) $('#' + id).disabled = false;
-  cur = 0; zoom = 1; buildPages(); $('#stage').scrollTop = 0; renderTimes();
+  cur = 0; zoom = 1; updUndo(); buildPages(); $('#stage').scrollTop = 0; renderTimes();
+  const scans = pages.some(p => p.kind === 'scan');
   runDetect(true);                                    // proposals right away (pages made on a computer)
-  if (pages.some(p => p.kind === 'scan')) runOcr();
+  if (scans) runOcr();
 };
-function setWords(i, words) { Object.assign(pages[i], {words}, buildText(words)); }
+function setWords(p, words) { Object.assign(p, {words}, buildText(words)); }
 
 // ---------------------------------------------------------------- OCR for scanned pages
 async function runOcr() {
   if (ocrBusy) return; ocrBusy = true;
-  const todo = pages.map((p, i) => i).filter(i => pages[i].ocr === 'pending');
+  const me = fileN, d = doc, P = pages, gone = () => me !== fileN;      // this file; another one may be opened meanwhile
+  const todo = P.map((p, i) => i).filter(i => P[i].ocr === 'pending');
   $('#prog').hidden = false; $('#prog').max = todo.length; $('#prog').value = 0; idleBar();
   const t0 = performance.now(); let n = 0;
   status(t('ocrstart'));
-  try { await ocrWorker(); } catch (err) { showError(err.message || err); }
+  try { await ocrWorker(); } catch (err) { if (!gone()) showError(err.message || err); }
   for (const i of todo) {
+    if (gone()) return;
     status(`${t('ocr')}: ${n + 1} ${t('of')} ${todo.length}`);
     let canvas = null;
     try {
-      const r = await renderPage(doc, i, 300 / 72); canvas = r.canvas;
-      pages[i].blank = blankShare(canvas) > 0.995;
-      setWords(i, mergeTyped(await readCanvas(canvas, r.k), pages[i].typed || [])); pages[i].ocr = 'done';
-    } catch (err) { pages[i].ocr = 'failed'; showError(`${t('page')} ${i + 1}: ${err.message || err}`); }
-    freeCanvas(canvas);
+      const r = await renderPage(d, i, 300 / 72); canvas = r.canvas;
+      if (gone()) return;
+      P[i].blank = blankShare(canvas) > 0.995;
+      const read = await readCanvas(canvas, r.k);
+      if (gone()) return;
+      setWords(P[i], mergeTyped(read, P[i].typed || [])); P[i].ocr = 'done';
+    } catch (err) { if (gone()) return; P[i].ocr = 'failed'; showError(`${t('page')} ${i + 1}: ${err.message || err}`); }
+    finally { if (canvas) freeCanvas(canvas); }
     n++; $('#prog').value = n; times.ocr = performance.now() - t0; times.ocrPages = n; renderTimes();
     if (i === cur) updInfo();
   }
+  if (gone()) return;
   $('#prog').hidden = true; ocrBusy = false;
   runDetect(true);                                    // now the scanned pages too
 }
@@ -331,23 +373,28 @@ function neverPropose(text, arr) {
   remember(); SET.never = [...new Set([...SET.never, word])].slice(0, 500); storeSettings();
   hits = hits.filter(h => !arr.includes(h)); renderList(); renderOv();
 }
+let dropDraw = () => {};                  // forget a box that is being drawn
 // drawing a box by hand (signatures, stamps, photos): drag on a page while "Draw" is on
 {
-  const box = $('#pages'); let start = null, tmp = null, ov = null, pg = 0;
+  // one finger or the pencil draws, everything else that touches meanwhile (a palm) is ignored; the pencil wins over a finger
+  const box = $('#pages'); let start = null, tmp = null, ov = null, pg = 0, pid = null, kind = '';
   const pos = e => { const b = ov.getBoundingClientRect(); return [(e.clientX - b.left) / scale, (e.clientY - b.top) / scale]; };
+  dropDraw = () => { if (tmp) tmp.remove(); start = tmp = pid = null; };
   box.addEventListener('pointerdown', e => {
-    if (!drawMode || !doc) return; ov = e.target.closest('.ov'); if (!ov) return;
-    e.preventDefault(); ov.setPointerCapture(e.pointerId); pg = +ov.dataset.i;
+    if (!drawMode || !doc) return; const on = e.target.closest('.ov'); if (!on) return;
+    e.preventDefault();
+    if (start && !(e.pointerType === 'pen' && kind !== 'pen')) return;
+    dropDraw(); ov = on; ov.setPointerCapture(e.pointerId); pg = +ov.dataset.i; pid = e.pointerId; kind = e.pointerType;
     start = pos(e); tmp = document.createElement('div'); tmp.className = 'box man tmp'; ov.appendChild(tmp);
   });
   box.addEventListener('pointermove', e => {
-    if (!start) return; const [x, y] = pos(e), z = scale;
+    if (!start || e.pointerId !== pid) return; const [x, y] = pos(e), z = scale;
     tmp.style.cssText = `left:${Math.min(x, start[0]) * z}px;top:${Math.min(y, start[1]) * z}px;width:${Math.abs(x - start[0]) * z}px;height:${Math.abs(y - start[1]) * z}px`;
   });
   const end = e => {
-    if (!start) return; const [x, y] = pos(e), p = pages[pg];
+    if (!start || e.pointerId !== pid) return; const [x, y] = pos(e), p = pages[pg];
     const r = [Math.max(0, Math.min(x, start[0])), Math.max(0, Math.min(y, start[1])), Math.min(p.w, Math.max(x, start[0])), Math.min(p.h, Math.max(y, start[1]))];
-    start = null; tmp = null;
+    dropDraw();
     if (r[2] - r[0] >= 3 && r[3] - r[1] >= 3) {          // ignore taps
       remember();
       hits.push({id: nid++, key: 'm' + nid, page: pg, rects: [r], text: '', kind: 'manual', why: 'drawn by hand', on: true, ctx: ''});
@@ -355,7 +402,7 @@ function neverPropose(text, arr) {
     }
     renderOv();
   };
-  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', () => { start = null; renderOv(); });
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', e => { if (e.pointerId === pid) { dropDraw(); renderOv(); } });
 }
 function setDraw(on) {
   if (on && tapMode) setTap(false);
@@ -372,6 +419,16 @@ function setTap(on) {
   renderOv();
 }
 $('#bTap').onclick = () => setTap(!tapMode);
+// small words: a tap up to 12 px beside a word counts for the nearest one
+$('#pages').addEventListener('click', e => {
+  if (!tapMode || $('#preview').checked || !e.target.classList.contains('ov')) return;
+  const i = +e.target.dataset.i, b = e.target.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, d = 12;
+  for (const w of pages[i].words) {
+    const [l, o, r, u] = w.b.map(v => v * scale), far = Math.hypot(Math.max(l - x, 0, x - r), Math.max(o - y, 0, y - u));
+    if (far < d) { d = far; best = w; }
+  }
+  if (best) tapWord(i, best, e.shiftKey);
+});
 const bareWord = s => String(s || '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
 function tapWord(i, w, all) {
   const word = bareWord(w.t);
@@ -390,9 +447,9 @@ function everywhere(word, tapped) {
   const n = find(word, true);
   if (n && tapped && hits.includes(tapped)) { hits = hits.filter(h => h !== tapped); renderList(); renderOv(); }
 }
-$('#bUndo').onclick = undo;
+$('#bUndo').onclick = undo; $('#bRedo').onclick = redo;
 $('#bTop').onclick = () => $('#panel').scrollTo({top: 0});
-window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); } });
+window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); e.shiftKey ? redo() : undo(); } });
 $('#prev').onclick = () => showPage(cur - 1); $('#next').onclick = () => showPage(cur + 1);
 $('#preview').onchange = () => renderOv();
 let rz = null; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (doc) setZoom(zoom); }, 150); });
@@ -461,10 +518,10 @@ function spanRects(i, s, e) {      // character span -> boxes (one per line), fr
   return [...byLine.values()];
 }
 function context(text, s, e) { return (s > 30 ? '…' : '') + text.slice(Math.max(0, s - 30), s) + '[[' + text.slice(s, e) + ']]' + text.slice(e, e + 30) + (e + 30 < text.length ? '…' : ''); }
-function addHit(list, i, s, e, kind, w, common) {
+function addHit(list, i, s, e, kind, w, common, have = hits) {
   const rects = spanRects(i, s, e); if (!rects.length) return;
   const key = i + ':' + rects.map(r => r.map(v => v.toFixed(1)).join(',')).join(';');
-  if (hits.some(h => h.key === key) || list.some(h => h.key === key)) return;
+  if (have.some(h => h.key === key) || list.some(h => h.key === key)) return;
   list.push({id: nid++, key, page: i, rects, text: pages[i].text.slice(s, e), kind, why: w, common, on: true, ctx: context(pages[i].text, s, e)});
 }
 
@@ -485,13 +542,17 @@ $('#bDetect').onclick = () => runDetect(false);
 function runDetect(auto) {
   if (!D || !doc) return;
   if (!auto && pages.some(p => p.ocr === 'pending')) { status(t('wait')); return; }
-  const kinds = [...document.querySelectorAll('#kinds input:checked')].map(i => i.dataset.k), t0 = performance.now(), list = [];
+  const kinds = [...document.querySelectorAll('#kinds input:checked')].map(i => i.dataset.k), t0 = performance.now(), list = [], all = [];
   const never = new Set(SET.never.map(w => D.norm(w))); let left = 0;
   D.detect(pages.map(p => p.text), kinds).forEach((found, i) => found.forEach(f => {
     if ((f.kind === 'names' || f.kind === 'places') && never.has(D.norm(pages[i].text.slice(f.s, f.e)))) { left++; return; }   // only automatic finds
-    addHit(list, i, f.s, f.e, f.kind, f.why, f.common);
+    addHit(auto ? all : list, i, f.s, f.e, f.kind, f.why, f.common, auto ? [] : hits);
   }));
-  if (list.length) remember();
+  if (auto) {          // the start, not a step of the user: "Undo" must not take these finds away, so older steps get them too
+    const missing = have => { const k = new Set(have.map(h => h.key)); return all.filter(h => !k.has(h.key)); };
+    list.push(...missing(hits));
+    for (const st of [...undoStack, ...redoStack]) st.hits.push(...missing(st.hits).map(h => ({...h})));
+  } else if (list.length) remember();
   hits.push(...list); times.detect = performance.now() - t0;
   renderList(); renderOv(); renderTimes();
   const msg = auto ? `${hits.filter(h => h.kind !== 'manual' && h.kind !== 'search').length} ${t('autodone')}` : list.length ? `${list.length} ${t('hits')}` : hits.length ? `${t('nonew')} ${hits.length} ${t('already')}.` : t('none');
@@ -600,7 +661,7 @@ function renderList() {
 function groupEl(gk, arr, people) {
   const on = arr.filter(h => h.on).length, g = document.createElement('div'), man = gk === 'manual'; g.className = 'grp';
   const auto = arr[0].kind === 'names' || arr[0].kind === 'places', tg = tagsOn() && !man ? tagFor(arr[0]) : '';
-  g.innerHTML = `<div class="gh"><input type="checkbox" ${on === arr.length ? 'checked' : ''}><span class="t"></span>`
+  g.innerHTML = `<div class="gh"><label class="hit"><input type="checkbox" ${on === arr.length ? 'checked' : ''}></label><span class="t"></span>`
     + (tg ? `<button class="tag" title="${esc(t('tagedit'))}">${esc(tg)}</button>` : '')
     + `<span class="hint">${on}/${arr.length}</span>`
     + (auto ? `<button class="nev" title="${esc(t('nevertip'))}">${t('never')}</button>` : '') + `</div>`;
@@ -614,12 +675,12 @@ function groupEl(gk, arr, people) {
   if (auto) g.querySelector('.nev').onclick = () => neverPropose(arr[0].text, arr);
   for (const h of arr) {
     const it = document.createElement('div'); it.className = 'it' + (h.on ? '' : ' off'); it.dataset.id = h.id;
-    it.innerHTML = `<input type="checkbox" ${h.on ? 'checked' : ''}><span class="p">${lang === 'de' ? 'S.' : 'p.'}${h.page + 1}</span><span class="c">`
+    it.innerHTML = `<label class="hit"><input type="checkbox" ${h.on ? 'checked' : ''}></label><span class="p">${lang === 'de' ? 'S.' : 'p.'}${h.page + 1}</span><span class="c">`
       + (man ? esc(t('drawnone')) : esc(h.ctx).replace('[[', '<b>').replace(']]', '</b>'))
       + `<i class="why">${esc(why(h.why))}</i>${h.common ? `<i class="bad"> (${esc(t('common'))})</i>` : ''}</span>`
       + (man ? `<button class="del" title="${esc(t('del'))}">✕</button>` : '')
       + (h.src === 'tap' && h.text ? `<button class="evw btn small">${esc(t('evw'))}</button>` : '');
-    it.querySelector('input').onclick = e => e.stopPropagation();
+    it.querySelector('.hit').onclick = e => e.stopPropagation();      // a tick is not a jump to the page
     it.querySelector('input').onchange = e => { remember(); h.on = e.target.checked; renderList(); renderOv(); };
     if (h.src === 'tap' && h.text) it.querySelector('.evw').onclick = e => { e.stopPropagation(); everywhere(h.text, h); };
     if (man) it.querySelector('.del').onclick = e => { e.stopPropagation(); remember(); hits = hits.filter(x => x !== h); renderList(); renderOv(); };
@@ -714,6 +775,8 @@ async function resultPage(out, i, marked, look) {      // one page of the result
   }
 }
 async function saveAs(marked, look) {
+  if (saving || opening) return;
+  saving = true; updButtons();                        // no other file and no second saving until this one is done
   try {
     const {PDFDocument} = PDFLib, out = await PDFDocument.create({updateMetadata: false}), t0 = performance.now();
     $('#prog').hidden = false; $('#prog').max = pages.length;
@@ -746,6 +809,7 @@ async function saveAs(marked, look) {
     const unread = pages.map((p, i) => (p.kind === 'scan' && (p.ocr === 'failed' || p.blank || !p.words.length)) ? i + 1 : 0).filter(Boolean);
     showResult(result, leftover, still, unread, unchecked.sort((a, b) => a - b), marked.some(h => h.kind === 'manual'), tagsOn() && marked.some(h => boxTag(h)));
   } catch (err) { $('#prog').hidden = true; status(''); showError(err.message || err); }
+  finally { saving = false; updButtons(); }
 }
 // where marked words can still be read, for the list the user can open (on screen only)
 function stillReadable(page, read, text, map, spans) {
