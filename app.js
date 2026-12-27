@@ -109,7 +109,8 @@ const T = {
     tickall: 'alle anhaken', newver: 'Neue Version bereit: tippen zum Neustarten', version: 'Version', kmanual: 'Gezeichnete Bereiche', ksearch: 'Ihre Suchwörter'},
 };
 // reasons shown next to each proposal (English text comes from the Mac rules, see rules.json "why")
-const WHY_DE = {'after Herr/Frau': 'nach Herr/Frau', 'after Dr./Prof.': 'nach Dr./Prof.', 'after a family word or role': 'nach Verwandtschaftswort oder Rolle',
+const WHY_DE = {'after Herr/Frau': 'nach Herr/Frau', 'after Dr./Prof.': 'nach Dr./Prof.', 'after a rank or office (RA, KHK, i. A. ...)': 'nach Amt oder Dienstgrad (RA, KHK, i. A. …)',
+  'party of a case (X ./. Y)': 'Partei im Verfahren (X ./. Y)', 'in a list of names': 'in einer Namensliste', 'after a court or authority': 'nach Gericht oder Behörde', 'after a family word or role': 'nach Verwandtschaftswort oder Rolle',
   'after geb./geborene': 'nach geb./geborene', 'known first name': 'bekannter Vorname', 'name at a court signature (Richter/in, gez. ...)': 'Name bei einer Gerichtsunterschrift (Richter/in, gez. ...)', 'known first name + surname': 'bekannter Vorname + Nachname', 'name before (Tante) etc.': 'Name vor (Tante) o. ä.',
   'nickname (genannt ...)': 'Spitzname (genannt …)', 'initials': 'Initialen', 'surname, first name': 'Nachname, Vorname', 'after Name:/Vorname:': 'nach Name:/Vorname:',
   'street + house number': 'Straße + Hausnummer', 'after a postal code': 'nach einer Postleitzahl', 'after wohnt in / geboren in ...': 'nach wohnt in / geboren in …',

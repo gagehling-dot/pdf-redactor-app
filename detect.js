@@ -34,13 +34,16 @@ export function makeDetector(R) {
   // one part of a word is a known first name ("Jan", "JAN"; not "jan") (names.py _first_part)
   const firstPart = p => ALL_FIRST.has(p) || (p.length > 1 && p === p.toUpperCase() && p !== p.toLowerCase() && ALL_FIRST.has(cap(p)));
   const ROLES = S('roles'), PART_NOT = S('part_not'), PART_SOURCES = S('part_sources'), SMALL = S('small_words'), PART_LEAD = T('PART_LEAD');
+  const NOT_NAMES = S('not_names'), JOBS = S('jobs'), ROLE_SURNAMES = S('role_surnames'), SURNAME_SOURCES = S('surname_sources'),
+    NOT_AUTH = S('not_authority'), NOT_REGION = S('not_region'), LEFT_OUT = S('left_out');
+  const SURNAME_END = T('SURNAME_END'), PLACE_END = T('PLACE_END'), TOWN_TAIL = T('TOWN_TAIL');
   // does a find begin like a name: a capital letter, or a name particle after Herr/Frau/Dr. or a role (names.py name_start_ok)
   function nameStartOk(text, src) {
     if (isUpper(text[0])) return true;
     const m = PART_SOURCES.has(src) ? PART_LEAD.exec(text) : null;
     if (!m || text.startsWith('der ')) return false;
     const w = m.groups.next;
-    return !(PART_NOT.has(w) || STOP.has(w) || TITLE.has(w) || REL.has(w) || !nameWordOk(w) || (src === 'relation' && !/^v[oa]n\s/.test(text)));
+    return !(PART_NOT.has(w) || STOP.has(w) || TITLE.has(w) || REL.has(w) || !nameWordOk(w) || (src === 'relation' && !/^(?:v[oa]n|de|di|del|della|dos|al|el|bin|ben|la|le)\s/.test(text)));
   }
   const LONE_NOT = S('lone_not'), SIGN_NOT = S('sign_not');
   const STREET_WORD_ONLY = new RegExp(X.STREET_WORD_ONLY.source, 'u');
@@ -54,10 +57,12 @@ export function makeDetector(R) {
       if (!kept.some(k => k[0] <= s[0] && s[1] <= k[1])) kept.push(s);
     return kept.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   }
-  function stripTitles(t, start) {
+  function stripTitles(t, start, after = 'x') {
+    if (ROLE_SURNAMES.has(t)) return t === 'Richter' && /^\s+(?:am|beim|des|der|auf)\s/.test(after) ? null : [start, start + t.length];
     const toks = [...t.matchAll(/\S+/g)]; let i = 0, j = toks.length;
     while (i < j && TITLE.has(rstrip(toks[i][0], '.'))) i++;
     while (j > i && (STOP.has(rstrip(toks[j - 1][0], '.,;:')) || TITLE.has(rstrip(toks[j - 1][0], '.,;:'))
+                     || (j - 1 > i && NOT_NAMES.has(rstrip(toks[j - 1][0], '.,;:')))
                      || (j - 1 > i && STREET_TAIL.test(rstrip(toks[j - 1][0], '.,;:'))))) j--;   // "Herr Thanh Nguyen Kastanienweg 9 a"
     if (i >= j) return null;
     const s = toks[i].index, e = toks[j - 1].index + toks[j - 1][0].length, cut = rstrip(t.slice(s, e), '.,;:)');
@@ -76,7 +81,8 @@ export function makeDetector(R) {
       while (j < words.length - 1 && (PARTICLES.has(words[j][0]) || words[j][0] === 'den')) j++;
       if (STREET_TAIL.test(rstrip(words[j][0], '.,;:'))) { if (j < 2) continue; j--; }   // "Thanh Nguyen Kastanienweg 9 a"
       const last = words[j][0];
-      if (PARTICLES.has(last) || STOP.has(cap(last)) || TITLE.has(cap(last)) || last.length < 2) continue;
+      if (PARTICLES.has(last) || STOP.has(cap(last)) || last.length < 2 || (j > k && PART_NOT.has(last))
+          || (TITLE.has(cap(last)) && !ROLE_SURNAMES.has(cap(last)))) continue;
       const e = s0 + words[j].index + last.length;
       if (WORDCH.test(text.slice(e, e + 1))) continue;
       out.push([s0, e, 'Name', 'firstname']);
@@ -98,12 +104,59 @@ export function makeDetector(R) {
     if (run && run.strong) out.push([run.s, run.e, 'Name', 'namelist']);
     return out;
   }
+  // "Exmann Dieter" -> "Dieter": words around a name that are none (names.py trim_name)
+  function trimName(text, sp) {
+    const [s, e, c, src] = sp, toks = [...text.slice(s, e).matchAll(/[^\s,]+/g)];
+    const none = w => STOP.has(w) || TITLE.has(w) || REL.has(w) || NOT_NAMES.has(w);
+    let i = 0, j = toks.length;
+    while (j - 1 > i) { const w = rstrip(toks[j - 1][0], '.:;'); if (none(w) && !ROLE_SURNAMES.has(w)) j--; else break; }
+    while (i < j - 1 && none(rstrip(toks[i][0], '.:'))) i++;
+    if (!toks.length || (i === 0 && j === toks.length)) return sp;
+    return [s + toks[i].index, s + toks[j - 1].index + toks[j - 1][0].length, c, src];
+  }
+  // "der Vater Schlosser", "./. Land", "StA Hildesheim", "Vorsitzender Richter": not a person (names.py _word_after_ok)
+  function wordAfterOk(name, why, whole) {
+    if (why === 'relation') {
+      const lead = /^[\p{L}\p{N}_-]+/u.exec(whole)[0];
+      if (JOBS.has(name) && !ROLES.has(lead)) return false;
+      if (ROLE_SURNAMES.has(name) && (lead.startsWith('Vorsitzende') || ROLE_SURNAMES.has(lead) || !/^[\p{L}\p{N}_-]+:?\s/u.test(whole))) return false;
+    }
+    if (why === 'rank' || why === 'party' || why === 'list') {
+      if (COMMON.has(name.toLowerCase())) return true;
+      if (towns.has(name) || REGIONS.has(name) || STARTERS.has(name.split(/[\s-]/)[0]) || /(?:gericht|amt|kasse|versicherung|verband|GmbH)$/i.test(name)) return false;
+    }
+    return true;
+  }
+  function listSpans(text) {
+    const out = [];
+    for (const m of text.matchAll(X.LIST)) for (const i of m.groups.list.matchAll(X.LIST_ITEM)) {
+      const r = stripTitles(i.groups.name, m.indices.groups.list[0] + i.indices.groups.name[0]); if (!r) continue;
+      const t = text.slice(r[0], r[1]);
+      if (nameStartOk(t, 'list') && wordAfterOk(t, 'list', '') && !JOBS.has(t)) out.push([r[0], r[1], 'Name', 'list']);
+    }
+    return out;
+  }
+  function initialSpans(text) {
+    const out = grp(X.ONE_INITIAL, text, 'Name', 'initials');
+    for (const m of text.matchAll(X.INITIAL_NAME)) {
+      const last = m.groups.last;
+      if (INIT_BL.has(m.groups.name) || !nameWordOk(last)
+          || !last.split('-').every(w => NAME_WORDS.has(w) || ALL_FIRST.has(w) || COMMON.has(w.toLowerCase()) || SURNAME_END.test(w))) continue;
+      const line = text.slice(text.lastIndexOf('\n', m.index - 1) + 1, m.index);
+      if ((m.index && line.trim()) || !COMMON.has(last.toLowerCase())) out.push([m.index, m.index + m[0].length, 'Name', 'initials']);
+    }
+    for (const m of text.matchAll(X.FIRST_INITIAL))
+      if (!LONE_NOT.has(cap(m.groups.first)) && m.groups.first.split('-').every(firstPart)) out.push([m.index, m.index + m[0].length, 'Name', 'initials']);
+    return out;
+  }
   function nameSpans(text) {
     const spans = [];
-    for (const [k, why] of [['TITLED', 'titled'], ['ACAD', 'academic'], ['REL', 'relation'], ['JUDGE_AFTER', 'signature'], ['GEZ', 'signature']])
+    for (const [k, why] of [['TITLED', 'titled'], ['ACAD', 'academic'], ['REL', 'relation'], ['JUDGE_AFTER', 'signature'], ['GEZ', 'signature'],
+        ['RANK', 'rank'], ['VERSUS', 'party'], ['VERSUS2', 'party'], ['CASE', 'party'], ['AGAINST', 'party']])
       for (const m of text.matchAll(X[k])) {
         if (/^(?:der|die|das|dem|den|des|einer|eines)\s/.test(m.groups.name)) continue;   // "die Ärztin der Ambulanz"
-        const r = stripTitles(m.groups.name, m.indices.groups.name[0]); if (!r) continue;
+        const nameEnd = m.indices.groups.name[1], r = stripTitles(m.groups.name, m.indices.groups.name[0], text.slice(nameEnd, nameEnd + 8)); if (!r) continue;
+        if (!wordAfterOk(text.slice(r[0], r[1]), why, m[0])) continue;
         if (why === 'relation' && !isUpper(text[r[0]])) {         // "Mutter von ..." says whose mother, not her name
           const role = /^[\p{L}\p{N}_]+/u.exec(m[0]);
           if (!role || !ROLES.has(role[0]) || role[0].startsWith('Mitarbeiter')) continue;
@@ -126,7 +179,7 @@ export function makeDetector(R) {
     }
     for (const m of text.matchAll(X.SURNAME_FIRST)) {
       const last = m.groups.last, c = cap(last), endFirst = m.indices.groups.first[1];
-      if (isFirst(m.groups.first) && !STOP.has(c) && !TITLE.has(c) && !REL.has(c) && !FIRST.has(c) && !towns.has(c)
+      if (isFirst(m.groups.first) && (ROLE_SURNAMES.has(c) || (!STOP.has(c) && !TITLE.has(c) && !REL.has(c) && !NOT_NAMES.has(c))) && !FIRST.has(c) && (!towns.has(c) || COMMON.has(last.toLowerCase()))
           && !/^\.\s*\d/.test(text.slice(endFirst))                                      // "Jan. 2025" = January
           && !firstlast.some(([a, b]) => m.indices.groups.name[0] < b && m.indices.groups.name[1] > a))  // "Dragan Petrović, Agnieszka Nowak"
         spans.push([...m.indices.groups.name, 'Name', 'listname']);
@@ -134,6 +187,7 @@ export function makeDetector(R) {
     for (const m of text.matchAll(X.NAME_LABEL))
       if (!m.groups.name.replace(/,/g, ' ').split(/\s+/).some(w => STOP.has(w))) spans.push([...m.indices.groups.name, 'Name', 'namelabel']);
     for (const m of text.matchAll(X.INITIALS)) { const t = m[0].trim(); if (!INIT_BL.has(t)) spans.push([m.index, m.index + t.length, 'Name', 'initials']); }
+    spans.push(...listSpans(text), ...initialSpans(text));
     // a known first name on its own: "Mehmet kam allein." (names.py _lone_first_spans)
     const lone = [];
     for (const m of text.matchAll(NAME_ANY)) {
@@ -176,9 +230,32 @@ export function makeDetector(R) {
     }
     return out;
   }
+  const RX_NO_NUM = /[\p{L}][\p{L}\p{N}_-]+/gu;
+  function noStreet(t) {            // "Im Juni 14 Tage", "Zimmer 12" (names.py _no_street)
+    const words = t.match(RX_NO_NUM) || [], w = words[words.length - 1];
+    return words.length > 0 && words.length < 4 && !/(?:^|\s)(?:des|der)\s\d/.test(t) && !STREET_TAIL.test(w) && (LONE_NOT.has(w) || NOTP.has(w) || STOP.has(w) || NOT_NAMES.has(w));
+  }
+  const knownPlace = n => LEFT_OUT.has(n) || REGIONS.has(n) || isTown(n) || (n.includes(' ') && STARTERS.has(n.split(/[\s-]/)[0]));
+  const isTown = n => towns.has(n);
   function placeSpans(text) {
-    const spans = [...streetSpans(text), ...grp(X.STREET_SIMPLE, text, 'Address', 'street'), ...grp(X.STREET_NONUM, text, 'Address', 'street'), ...grp(X.ZIPCITY, text, 'Place', 'zip')];
+    const okStreet = ([a, b]) => !noStreet(text.slice(a, b));
+    const spans = [...streetSpans(text), ...grp(X.STREET_SIMPLE, text, 'Address', 'street'), ...grp(X.STREET_NONUM, text, 'Address', 'street')].filter(okStreet);
+    spans.push(...grp(X.ZIPCITY, text, 'Place', 'zip').filter(([a, b]) => !NOTP.has(text.slice(a, b))), ...grp(X.STREET_MORE, text, 'Address', 'street'),
+      ...grp(X.STREET_LIVES, text, 'Address', 'street').filter(okStreet));
+    spans.push(...grp(X.STREET_ZIP, text, 'Address', 'street').filter(okStreet).filter(([a, b]) => !spans.some(z => z[2] === 'Address' && a < z[1] && b > z[0])));
     const bad = w => TITLE.has(w) || STOP.has(w);
+    for (const m of text.matchAll(X.AUTHORITY)) {        // "Amtsgericht Essen", "JVA Celle"
+      const n = m.groups.name;
+      if (bad(n) || NOT_NAMES.has(n) || NOT_AUTH.has(n) || /(?:gerichts?|amt|kammer|dienst)$/.test(n)) continue;
+      const known = knownPlace(n) || (PLACE_END.test(n) && !n.endsWith('sen'));
+      if (known || (!m.groups.weak && n !== n.toUpperCase() && placePlausible(n))) spans.push([...m.indices.groups.name, 'Place', 'authority']);
+    }
+    for (const k of ['PREP_STARTER', 'PREP_AMBIG']) spans.push(...grp(X[k], text, 'Place', 'residence').filter(([a, b]) => !NOUN_PARTS.test(text.slice(a, b))));
+    spans.push(...grp(X.PREP_REGION, text, 'Place', 'residence').filter(([a, b]) => { const n = text.slice(a, b); return n === 'New York' || (REGIONS.has(n) && !NOT_REGION.has(n)); }));
+    for (const m of text.matchAll(X.PLACE_DATE)) {
+      const n = m.groups.name;
+      if (!bad(n) && !NOT_NAMES.has(n) && !NOT_AUTH.has(n) && placePlausible(n)) spans.push([...m.indices.groups.name, 'Place', 'authority']);
+    }
     for (const m of text.matchAll(X.RESIDENCE)) {
       const base = m.indices.groups.rest[0];
       for (const p of m.groups.rest.matchAll(X.PREP_PLACE)) {
@@ -195,18 +272,21 @@ export function makeDetector(R) {
     }
     for (const m of text.matchAll(X.RES_AFTER))
       if (!bad(m.groups.name) && placePlausible(m.groups.name)) spans.push([...m.indices.groups.name, 'Place', 'residence2']);
-    return merge([...spans, ...townSpans(text)]);
+    return merge(merge([...spans, ...townSpans(text)]).map(([s, e, c, w]) => {        // "Frankfurt a. M.", "Halle (Saale)"
+      const tail = c === 'Place' && TOWN_TAIL.exec(text.slice(e, e + 60));
+      return [s, tail ? e + tail[0].length : e, c, w];
+    }));
   }
   function nameWordOk(w) {
     w = strip(w, '.,;:()');
-    if (STOP.has(w) || TITLE.has(w) || REL.has(w)) return false;
+    if (STOP.has(w) || NOT_NAMES.has(w) || TITLE.has(w) || REL.has(w)) return false;
     if (FIRST.has(w)) return true;
     return !(NOUN_PARTS.test(w) || DRUG_END.test(w));
   }
-  function namePlausible(t) {
+  function namePlausible(t, surname = false) {
     const words = t.split(/[\s,]+/).map(w => strip(w, '.,;:()')).filter(Boolean);
-    while (words.length && (STOP.has(words[0]) || TITLE.has(words[0]))) words.shift();
-    return words.length > 0 && words.every(w => nameWordOk(w) || w.length <= 2);
+    while (words.length && (STOP.has(words[0]) || TITLE.has(words[0])) && !(surname && ROLE_SURNAMES.has(words[0]))) words.shift();
+    return words.length > 0 && words.every(w => nameWordOk(w) || w.length <= 2 || (surname && ROLE_SURNAMES.has(w)));
   }
   // a word the user searches for: German spellings (ü = ue, ß = ss), any case, genitive -s, line wraps
   function termRegex(term, variants = true) {
@@ -241,12 +321,12 @@ export function makeDetector(R) {
     if (!wantN && !wantP) return res;
     const seen = new Map(), withPart = new Map(), partName = new RegExp(X.PART_NAME.source, 'u'), clean = texts.map(text => {
       const out = [];
-      for (let [s0, e0, cat, src] of merge([...(wantN ? [...nameSpans(text), ...nameWordSpans(text)] : []), ...(wantP ? placeSpans(text) : [])].filter(x => x[2] === 'Address' || nameStartOk(text.slice(x[0], x[1]), x[3])))) {
+      for (let [s0, e0, cat, src] of merge([...(wantN ? [...nameSpans(text), ...nameWordSpans(text)] : []), ...(wantP ? placeSpans(text) : [])].map(x => x[2] === 'Name' ? trimName(text, x) : x).filter(x => x[2] === 'Address' || nameStartOk(text.slice(x[0], x[1]), x[3])))) {
         while (e0 > s0 && '.,;:)('.includes(text[e0 - 1])) e0--;
         const t = text.slice(s0, e0).trim();
-        if (t.length < 2 || /^\d+$/.test(t)) continue;
-        if (!t.includes(' ') && (STOP.has(rstrip(t, '.')) || TITLE.has(rstrip(t, '.')))) continue;
-        if (cat === 'Name' && !namePlausible(t)) continue;      // "Ans Telefon", "Lorazepam"
+        if ((t.length < 2 && src !== 'initials') || /^\d+$/.test(t)) continue;
+        if (!t.includes(' ') && (STOP.has(rstrip(t, '.')) || TITLE.has(rstrip(t, '.'))) && !(ROLE_SURNAMES.has(t) && SURNAME_SOURCES.has(src))) continue;
+        if (cat === 'Name' && !namePlausible(t, SURNAME_SOURCES.has(src))) continue;      // "Ans Telefon", "Lorazepam"
         out.push([s0, e0, cat, src]);
         const terms = cat === 'Name' ? t.split(/\s+/).map(w => strip(w, '.,;:()')).filter(w => w.length >= 3 && isUpper(w[0]) && !w.includes('.') && nameWordOk(w))
           : cat === 'Place' ? (t.length >= 4 ? [t] : []) : [];
