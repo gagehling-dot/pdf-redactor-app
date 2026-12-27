@@ -30,6 +30,8 @@ export async function pageSizes(doc) {
   return out;
 }
 
+// width of a text in the font set in MEASURE; "fi", "fl" ... are kept apart, a joined sign can be a letter narrower
+const widthOf = t => MEASURE.measureText(t.replace(/f(?=[fijlt])/g, 'f\u200c')).width;
 const MEASURE = (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(8, 8) : document.createElement('canvas')).getContext('2d');
 
 // How much of the page is covered by pictures, and where (page points). A scan with a typed stamp or a
@@ -89,10 +91,29 @@ async function drawnGlyphs(page) {
   return out;
 }
 
+// Typewriter-like fonts: every sign has the same width. pdf.js calls them "sans-serif", and measuring with such a
+// font is wrong by several letters. Returns font name -> width of one sign as a share of the font size.
+export function fixedWidths(items) {
+  const seen = new Map(), out = new Map();
+  for (const it of items) {
+    const size = Math.hypot(it.transform[0], it.transform[1]);
+    if (!size || it.str.length < 4 || !/\p{L}/u.test(it.str)) continue;        // digits are equally wide in most fonts
+    const share = Math.round(it.width / it.str.length / size * 1000) / 1000;
+    if (!seen.has(it.fontName)) seen.set(it.fontName, new Map());
+    const m = seen.get(it.fontName); if (!m.has(share)) m.set(share, new Set()); m.get(share).add(it.str);
+  }
+  for (const [font, m] of seen) {
+    const [share, texts] = [...m].sort((a, b) => b[1].size - a[1].size)[0];
+    const all = [...m.values()].reduce((n, t) => n + t.size, 0);
+    if (texts.size >= 3 && texts.size > all / 2) out.set(font, share); else if (m.has(0.6)) out.set(font, 0.6);      // 0.6: Courier and its relatives
+  }
+  return out;
+}
+
 // typed words of a page, in page points, and whether the page (also) needs OCR
 export async function readTyped(doc, i) {
   const page = await doc.getPage(i + 1), vp = page.getViewport({scale: 1}), tc = await page.getTextContent();
-  const words = []; let line = 0, lastY = null;
+  const words = [], fixed = fixedWidths(tc.items); let line = 0, lastY = null, item = 0;
   for (const it of tc.items) {
     if (!it.str || !it.str.trim()) { if (it.hasEOL) line++; continue; }
     const m = pdfjsLib.Util.transform(vp.transform, it.transform);
@@ -105,11 +126,20 @@ export async function readTyped(doc, i) {
     // (an earlier version assumed equal letter widths and could leave the first letter of a word visible)
     const fam = (tc.styles[it.fontName] || {}).fontFamily || 'sans-serif';
     MEASURE.font = `100px ${fam}`;
-    const full = MEASURE.measureText(it.str).width || 1, f = it.width / full, pad = fh * 0.3 + 1;
-    const at = n => x + MEASURE.measureText(it.str.slice(0, n)).width * f;
-    const re = /\S+/g; let mm;
+    const full = widthOf(it.str) || 1, f = it.width / full, pad = fh * 0.3 + 1;
+    const at = n => x + widthOf(it.str.slice(0, n)) * f;
+    // justified text: the extra width sits in the spaces, not in the letters. Which of the two it is cannot be
+    // known here, so the box covers both places; tighten() then looks at the drawn page
+    const nat = fh / 100, gaps = (it.str.match(/\s/g) || []).length, extra = gaps ? (it.width - full * nat) / gaps : 0;
+    const at2 = n => gaps ? x + widthOf(it.str.slice(0, n)) * nat + (it.str.slice(0, n).match(/\s/g) || []).length * extra : at(n);
+    const each = (fixed.get(it.fontName) || 0) * Math.hypot(it.transform[0], it.transform[1]), more = gaps ? (it.width - it.str.length * each) / gaps : 0;
+    const at3 = n => x + n * each + (it.str.slice(0, n).match(/\s/g) || []).length * more;
+    const re = /\S+/g, count = (it.str.match(re) || []).length; let mm, nth = 0; item++;
     while ((mm = re.exec(it.str))) {
-      let b = [at(mm.index) - pad, y - fh * 0.95, at(mm.index + mm[0].length) + pad, y + fh * 0.25];
+      const s0 = mm.index, e0 = s0 + mm[0].length, x0 = [at(s0), at2(s0)], x1 = [at(e0), at2(e0)];
+      if (each) { x0.push(at3(s0)); x1.push(at3(e0)); }
+      let b = [Math.min(...x0) - pad, y - fh * 0.95, Math.max(...x1) + pad, y + fh * 0.25];
+      if (each) { x0.splice(0, 3, x0[2], x0[2]); x1.splice(0, 3, x1[2], x1[2]); }        // for tighten(): the exact one
       if (turned) {                          // turn the box around the start of the text piece
         const c = Math.cos(ang), s = Math.sin(ang), pt = (px, py) => [x + (px - x) * c - (py - y) * s, y + (px - x) * s + (py - y) * c];
         const ps = [pt(b[0], b[1]), pt(b[2], b[1]), pt(b[2], b[3]), pt(b[0], b[3])];
@@ -118,8 +148,9 @@ export async function readTyped(doc, i) {
       // u + separate dots = one "ü"; the "soft hyphen" some programs write for every visible hyphen = "-"
       const t = mm[0].normalize('NFC').replace(/\u00ad/g, '-'), prev = words[words.length - 1];
       if (/^\p{M}/u.test(t) && prev && prev.line === line) {        // the dots came as a text piece of their own
-        prev.t = (prev.t + t).normalize('NFC'); prev.b = [Math.min(prev.b[0], b[0]), Math.min(prev.b[1], b[1]), Math.max(prev.b[2], b[2]), Math.max(prev.b[3], b[3])];
-      } else words.push(turned ? {t, b, line, turned} : {t, b, line});
+        prev.t = (prev.t + t).normalize('NFC'); prev.q = null; nth++;                     // put together from two pieces: the wide box stays
+        prev.b = [Math.min(prev.b[0], b[0]), Math.min(prev.b[1], b[1]), Math.max(prev.b[2], b[2]), Math.max(prev.b[3], b[3])];
+      } else words.push(turned ? {t, b, line, turned} : {t, b, line, q: {item, nth: nth++, count, x: [x, x + it.width], x0, x1}});   // q: for tighten()
     }
     if (it.hasEOL) line++;
   }
@@ -182,6 +213,56 @@ export function buildText(words) {
     if (glue) lines.unshift(...lines.splice(next, 1));
   }
   return {text, map};
+}
+
+// The measured word edges are not exact, so readTyped widens every box; that also covers letters of the words
+// beside it. Here the drawn page decides. A piece of text with n words must show n - 1 gaps that are wider
+// than the gaps between letters: the edges go into the middle of these gaps (also right for justified text).
+// If the gaps are not clear (underlined, coloured background, spaced letters) the wide box stays, because a
+// visible letter is worse than a covered neighbour.
+// dark: 1 per pixel that is not white, w × h pixels, k pixels per point. Changes the boxes in words.
+export function tightEdges(words, dark, w, h, k) {
+  const items = new Map();
+  for (const wd of words) if (wd.q && !wd.turned) { if (!items.has(wd.q.item)) items.set(wd.q.item, []); items.get(wd.q.item).push(wd); }
+  for (const list of items.values()) {
+    const {count, x} = list[0].q; if (list.length !== count) continue;
+    const box = list[0].b, fh = (box[3] - box[1]) / 1.2, pad = fh * 0.3 + 1, need = Math.max(2, fh * 0.1 * k);
+    const y0 = Math.max(0, Math.floor((box[1] + fh * 0.15) * k)), y1 = Math.min(h - 1, Math.ceil((box[3] - fh * 0.03) * k));
+    const white = c => { if (c < 0 || c >= w) return true; for (let y = y0; y <= y1; y++) if (dark[y * w + c]) return false; return true; };
+    // first and last drawn column of the piece, and the white runs between them
+    let a = Math.floor(x[0] * k) - 1, z = Math.ceil(x[1] * k) + 1;
+    while (a < z && white(a)) a++; while (z > a && white(z)) z--;
+    if (z <= a) continue;
+    const runs = []; for (let c = a; c <= z; c++) if (white(c)) { const s = c; while (white(c + 1)) c++; runs.push([s, c + 1]); }
+    runs.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]));
+    const wide = i => runs[i] ? runs[i][1] - runs[i][0] : 0, n = count - 1;
+    if (n && (wide(n - 1) < need || wide(n - 1) < 1.1 * wide(n))) continue;             // the spaces do not stand out
+    const cut = runs.slice(0, n).sort((p, q) => p[0] - q[0]);
+    // only a little wider than the gaps between letters (fixed-width fonts, a "1" in a date): then every gap must
+    // also lie where the measured widths expect it
+    if (n && wide(n - 1) < 1.35 * wide(n) && !cut.every((g, i) => [0, 1].every(v => {
+      const mid = (list[i].q.x1[v] + list[i + 1].q.x0[v]) / 2; return Math.abs((g[0] + g[1]) / 2 / k - mid) < fh * 0.12; }))) continue;
+    const part = list.map((_, i) => [i ? cut[i - 1][1] : a, i < n ? cut[i][0] : z + 1]);   // where the letters of each word are
+    // plausible? every part must be about as wide as its word, measured both ways
+    const fits = list.every((wd, i) => { const q = wd.q, got = (part[i][1] - part[i][0]) / k, m = [q.x1[0] - q.x0[0], q.x1[1] - q.x0[1]];
+      return got > Math.min(...m) * 0.75 - fh * 0.2 && got < Math.max(...m) * 1.25 + fh * 0.2; });
+    if (!fits) continue;
+    // outside the piece: up to the middle of the white space there
+    let l = 0, r = 0; const far = Math.ceil(pad * 2 * k); while (l < far && white(a - 1 - l)) l++; while (r < far && white(z + 1 + r)) r++;
+    list.forEach((wd, i) => {
+      const left = i ? cut[i - 1][1] - cut[i - 1][0] : l, right = i < n ? cut[i][1] - cut[i][0] : r;
+      wd.b = [(part[i][0] - Math.min(left / 2, pad * k)) / k, wd.b[1], (part[i][1] + Math.min(right / 2, pad * k)) / k, wd.b[3]];
+    });
+  }
+}
+export async function tighten(doc, i, words) {
+  if (!words.some(w => w.q)) return;
+  const {canvas: c, k} = await renderPage(doc, i, 2.5);
+  try {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, dark = new Uint8Array(c.width * c.height);
+    for (let p = 0, o = 0; p < dark.length; p++, o += 4) if (d[o] < 240 || d[o + 1] < 240 || d[o + 2] < 240) dark[p] = 1;
+    tightEdges(words, dark, c.width, c.height, k);
+  } finally { freeCanvas(c); }
 }
 
 export function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }

@@ -67,7 +67,7 @@ input[type=search]{font:inherit;padding:8px;border:1px solid var(--line);border-
 .hint{color:var(--mut);font-size:13px}
 .chk{display:flex;align-items:center;gap:6px;font-size:14px;margin:4px 0}
 .chk input{width:20px;height:20px;flex:none}
-#kinds{columns:2;margin-bottom:8px}
+#kinds{columns:15em 2;margin-bottom:8px}
 #kinds .chk,.cols .chk{break-inside:avoid}
 progress{width:100%;height:8px}
 .grp{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
@@ -95,6 +95,11 @@ progress{width:100%;height:8px}
 .ok{color:#1a7f37;font-weight:600}.bad{color:#b42318;font-weight:600}
 .warn{background:#fff6e5;border:1px solid #f1d49a;border-radius:8px;padding:8px;font-size:13px;margin:8px 0}
 .btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+#panel summary{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:16px 0 6px;padding:6px 0;cursor:pointer}
+#kinds .chk span,.chk{overflow-wrap:anywhere}
+#bMore{display:none}#vmenu{display:contents}
+.stabs{display:flex;gap:2px;border-bottom:1px solid var(--line)}.stabs button{flex:1;font:inherit;font-size:14px;border:none;border-bottom:3px solid transparent;background:none;padding:10px 4px;color:var(--mut)}.stabs button.act{border-bottom-color:var(--acc);color:var(--txt);font-weight:600}
+.spart{height:min(440px,52vh);overflow:auto}.stab{display:none}.stab.act{display:block}
 /* phones: one column, page and finds as tabs */
 @media (max-width:760px){
   #panel{display:none;width:auto;flex:1;border-left:none}
@@ -108,7 +113,12 @@ progress{width:100%;height:8px}
   #stage{padding:8px}
   #tabs button.act{color:var(--acc);font-weight:600}
   header .btn{padding:8px 10px}
-  .cols{columns:1}
+  .cols,#kinds{columns:1}
+  /* one row of buttons above the page */
+  .bar{position:relative;flex-wrap:nowrap;gap:5px;padding:5px 8px}.bar>.btn{padding:4px 9px}.bar>.btn,#bMore{min-height:40px}#plabel{flex:1;text-align:center;font-size:14px}
+  #bMore{display:block}#vmenu{display:none}
+  #vmenu.open{display:flex;flex-direction:column;gap:12px;position:absolute;right:8px;top:calc(100% + 4px);z-index:7;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.22);padding:14px 16px}
+  #vmenu .btn{min-height:44px;padding:4px 16px}
 }
 .same{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 8px 8px 34px;background:#f7f8fa;font-size:13px}.same .btn{min-height:32px}
 .still{border:1px solid var(--line);border-radius:8px;margin-top:8px;max-height:40vh;overflow:auto}.still .r{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 10px}.still .r+.r{border-top:1px solid var(--line)}.still b{flex:1;overflow-wrap:anywhere}.still .p{color:var(--mut)}

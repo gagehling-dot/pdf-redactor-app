@@ -1,7 +1,7 @@
 // PDF Redactor, phone/tablet test version. Everything runs in this browser tab:
 // pdf.js reads and draws pages, Tesseract reads scans, pdf-lib builds the result.
 // The document stays in memory; nothing is stored or sent (see the CSP in index.html).
-import {openPdf, closePdf, pageSizes, readTyped, mergeTyped, readCanvas, buildText, renderPage, freeCanvas, blankShare, ocrWorker} from './core.js';
+import {openPdf, closePdf, pageSizes, readTyped, tighten, mergeTyped, readCanvas, buildText, renderPage, freeCanvas, blankShare, ocrWorker} from './core.js';
 import {makeDetector} from './detect.js';
 
 const $ = s => document.querySelector(s);
@@ -21,7 +21,7 @@ const T = {
     showw: 'Show which words', hidew: 'Hide the words', show: 'Show', black: 'Black out', blackall: 'Black out all', marked: 'marked', again: 'Save again', backres: 'Back to the result',
     leftover: 'marked word(s) are still readable in the result. Do NOT use this file.',
     review: 'Please look through every page of the result yourself. The program can only check words it was able to read.',
-    download: 'Download', close: 'Close', size: 'File size', nothing: 'Nothing is marked yet.', hits: 'proposal(s)', none: 'Nothing found.', already: 'already marked',
+    download: 'Download', close: 'Close', size: 'File size', nothing: 'Nothing is marked yet.', hits: 'proposal(s)', none: 'Nothing found.', already: 'already marked', nonew: 'No new proposals,', more: 'More', tdet: 'Detection', tlook: 'Appearance', tnever: 'Never propose',
     wait: 'Text recognition is still running. Wait until all pages are read.',
     words: 'words read', noread: 'no text could be read on this page',
     blankscan: 'This scanned page drew as an empty white page on this device, so nothing on it can be found. Check it in another program.',
@@ -30,12 +30,12 @@ const T = {
     dates: 'Dates', phones: 'Phone numbers', emails: 'E-mail addresses', iban: 'IBAN / bank account', plz: 'Postal codes (5 digits)',
     cases: 'Case numbers (Az., Geschäftszeichen, Ihr Zeichen)', insurance: 'Insurance numbers', refs: 'Numbers after a label (Referenz:, Kunden-Nr. …)',
     ids: 'ID / pension insurance numbers', plates: 'Number plates', ages: 'Ages', years: 'Years on their own',
-    tapw: '👆 Tap words', tapping: '✓ Done tapping', taphint: 'Tap a word to black it out. Tap its box again to switch it off.',
+    tapw: '👆 Word', tapping: '✓ Done', taphint: 'Tap a word to black it out. Tap its box again to switch it off.',
     tapdone: 'blacked out. "Finds" offers to black it out everywhere in this file.', evw: 'black out everywhere in this file',
     estsize: 'Expected file size', estwork: 'working it out …', about: 'about', orig: 'original file', esterr: 'cannot be worked out',
     totop: '↑ Back to top',
-    draw: '✎ Draw', drawing: '✓ Done drawing', undo: '↶ Undo', drawn: 'Drawn areas', drawnone: 'drawn area', del: 'Remove',
-    drawhint: 'Drag a box over the area to cover (signature, stamp, photo). Tap "Drawing" again to stop.',
+    draw: '✎ Box', drawing: '✓ Done', undo: '↶ Undo', drawn: 'Drawn areas', drawnone: 'drawn area', del: 'Remove',
+    drawhint: 'Drag a box over the area to cover (signature, stamp, photo). Tap "Done" to stop.',
     tags: 'write labels into the boxes, e.g. [Person A], [Ort 1]', tagedit: 'Label for this group (empty = plain box):',
     settings: '⚙ Settings', stitle: 'Settings', sdefaults: 'Ticked when the app opens', slabel: 'Label style', lwords: '[Person A], [Ort 1]',
     lshort: '[P1], [O1]', lxx: 'XX for everything', sbox: 'Boxes', bblack: 'black', bwhite: 'white with a black frame',
@@ -70,7 +70,7 @@ const T = {
     showw: 'Zeigen, welche Wörter', hidew: 'Wörter ausblenden', show: 'Zeigen', black: 'Schwärzen', blackall: 'Alle schwärzen', marked: 'markiert', again: 'Erneut speichern', backres: 'Zurück zum Ergebnis',
     leftover: 'markierte Wörter sind im Ergebnis noch lesbar. Diese Datei NICHT verwenden.',
     review: 'Bitte sehen Sie jede Seite des Ergebnisses selbst durch. Das Programm kann nur Wörter prüfen, die es lesen konnte.',
-    download: 'Herunterladen', close: 'Schließen', size: 'Dateigröße', nothing: 'Noch nichts markiert.', hits: 'Vorschläge', none: 'Nichts gefunden.', already: 'bereits markiert',
+    download: 'Herunterladen', close: 'Schließen', size: 'Dateigröße', nothing: 'Noch nichts markiert.', hits: 'Vorschläge', none: 'Nichts gefunden.', already: 'bereits markiert', nonew: 'Keine neuen Vorschläge,', more: 'Mehr', tdet: 'Erkennung', tlook: 'Aussehen', tnever: 'Nie vorschlagen',
     wait: 'Die Texterkennung läuft noch. Warten Sie, bis alle Seiten gelesen sind.',
     words: 'Wörter gelesen', noread: 'auf dieser Seite konnte kein Text gelesen werden',
     blankscan: 'Diese gescannte Seite erscheint auf diesem Gerät als leere weiße Seite, daher kann darauf nichts gefunden werden. Bitte in einem anderen Programm prüfen.',
@@ -79,12 +79,12 @@ const T = {
     dates: 'Datumsangaben', phones: 'Telefonnummern', emails: 'E-Mail-Adressen', iban: 'IBAN / Bankverbindung', plz: 'Postleitzahlen (5 Ziffern)',
     cases: 'Aktenzeichen, Geschäftszeichen, Ihr Zeichen', insurance: 'Versichertennummern', refs: 'Nummern nach einer Bezeichnung (Referenz:, Kunden-Nr. …)',
     ids: 'Ausweis- / Rentenversicherungsnummern', plates: 'Kfz-Kennzeichen', ages: 'Altersangaben', years: 'Jahreszahlen allein',
-    tapw: '👆 Wörter antippen', tapping: '✓ Fertig', taphint: 'Ein Wort antippen, um es zu schwärzen. Das Kästchen erneut antippen schaltet es aus.',
+    tapw: '👆 Wort', tapping: '✓ Fertig', taphint: 'Ein Wort antippen, um es zu schwärzen. Das Kästchen erneut antippen schaltet es aus.',
     tapdone: 'geschwärzt. Unter „Funde“ lässt es sich überall in dieser Datei schwärzen.', evw: 'überall in dieser Datei schwärzen',
     estsize: 'Voraussichtliche Dateigröße', estwork: 'wird ermittelt …', about: 'etwa', orig: 'Originaldatei', esterr: 'lässt sich nicht ermitteln',
     totop: '↑ Nach oben',
-    draw: '✎ Zeichnen', drawing: '✓ Fertig', undo: '↶ Rückgängig', drawn: 'Gezeichnete Bereiche', drawnone: 'gezeichneter Bereich', del: 'Entfernen',
-    drawhint: 'Ziehen Sie einen Kasten über den Bereich, der verdeckt werden soll (Unterschrift, Stempel, Foto). Zum Beenden „Zeichnen“ erneut antippen.',
+    draw: '✎ Kasten', drawing: '✓ Fertig', undo: '↶ Rückgängig', drawn: 'Gezeichnete Bereiche', drawnone: 'gezeichneter Bereich', del: 'Entfernen',
+    drawhint: 'Ziehen Sie einen Kasten über den Bereich, der verdeckt werden soll (Unterschrift, Stempel, Foto). Zum Beenden „Fertig“ antippen.',
     tags: 'Platzhalter in die Kästen schreiben, z. B. [Person A], [Ort 1]', tagedit: 'Platzhalter für diese Gruppe (leer = einfacher Kasten):',
     settings: '⚙ Einstellungen', stitle: 'Einstellungen', sdefaults: 'Beim Öffnen angehakt', slabel: 'Art der Platzhalter', lwords: '[Person A], [Ort 1]',
     lshort: '[P1], [O1]', lxx: 'XX für alles', sbox: 'Kästen', bblack: 'schwarz', bwhite: 'weiß mit schwarzem Rahmen',
@@ -138,6 +138,7 @@ const why = w => lang === 'de' ? (WHY_DE[w] || w) : w;
 function applyLang() {
   document.documentElement.lang = lang; $('#lang').value = lang;
   document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
+  document.querySelectorAll('[data-ta]').forEach(e => e.setAttribute('aria-label', t(e.dataset.ta)));
   document.querySelectorAll('[data-tp]').forEach(e => { e.placeholder = t(e.dataset.tp); });
   $('#bDraw').textContent = t(drawMode ? 'drawing' : 'draw'); $('#bTap').textContent = t(tapMode ? 'tapping' : 'tapw');
   renderKinds(); renderList(); renderTimes(); if (doc) updInfo();
@@ -192,7 +193,10 @@ $('#file').onchange = async e => {
     const t1 = performance.now();
     for (let i = 0; i < pages.length; i++) {
       const {words, scan} = await readTyped(doc, i);
-      if (!scan) setWords(i, words); else Object.assign(pages[i], {kind: 'scan', ocr: 'pending', typed: words});
+      if (!scan) {
+        setWords(i, words); if (pages.length > 5) status(`${t('loading')} ${i + 1} ${t('of')} ${pages.length}`);
+        try { await tighten(doc, i, words); } catch { console.warn('box edges: page could not be drawn, wide boxes stay'); }
+      } else Object.assign(pages[i], {kind: 'scan', ocr: 'pending', typed: words});
     }
     times.text = performance.now() - t1;
   } catch (err) { status(''); showError(err.message || err); return; }
@@ -285,9 +289,9 @@ $('#stage').addEventListener('scroll', () => {
 }, {passive: true});
 function updInfo() {
   if (!pages.length) return; const p = pages[cur];
-  let info = `${t('page')} ${cur + 1}/${pages.length}`;
+  let info = `${cur + 1}/${pages.length}`;
   if (p.kind === 'scan') info += p.ocr === 'done' ? ` · ${t('scan')}` : p.ocr === 'failed' ? ` · ${t('scan')}: ${t('failed')}` : ` · ${t('scan')} …`;
-  $('#plabel').textContent = info;
+  $('#plabel').textContent = info; $('#plabel').title = `${t('page')} ${info}`;
   const warn = $('#pagewarn');
   warn.hidden = !(p.kind === 'scan' && (p.blank || (p.ocr === 'done' && !p.words.length) || p.ocr === 'failed'));
   warn.textContent = `${t('page')} ${cur + 1}: ` + (p.blank ? t('blankscan') : t('noread'));
@@ -490,7 +494,8 @@ function runDetect(auto) {
   if (list.length) remember();
   hits.push(...list); times.detect = performance.now() - t0;
   renderList(); renderOv(); renderTimes();
-  const msg = auto ? `${hits.filter(h => h.kind !== 'manual' && h.kind !== 'search').length} ${t('autodone')}` : `${list.length} ${t('hits')}`;
+  const msg = auto ? `${hits.filter(h => h.kind !== 'manual' && h.kind !== 'search').length} ${t('autodone')}` : list.length ? `${list.length} ${t('hits')}` : hits.length ? `${t('nonew')} ${hits.length} ${t('already')}.` : t('none');
+  if (!ocrBusy) $('#dkinds').open = false;               // the pattern list folds away, the finds move up
   status(ocrBusy ? '' : msg + (left ? ` (${left} ${t('neverleft')})` : ''));
 }
 function kindList() { return [{key: 'names', on: true}, {key: 'places', on: true}, ...D.detectors]; }
@@ -817,16 +822,22 @@ function openSettings() {
   let never = [...SET.never];
   const radio = (name, val, label) => `<label class="chk"><input type="radio" name="${name}" value="${val}" ${SET[name] === val ? 'checked' : ''}> ${esc(label)}</label>`;
   $('#card').innerHTML = `<h2>${esc(t('stitle'))}</h2>
+    <div class="stabs">${['tdet', 'tlook', 'tnever'].map((k, i) => `<button data-s="${k}" class="${i ? '' : 'act'}">${esc(t(k))}</button>`).join('')}</div>
+    <div class="spart"><div class="stab act" data-s="tdet">
     <h3 class="sh">${esc(t('sdefaults'))}</h3><div class="cols">${kl.map(k => `<label class="chk"><input type="checkbox" data-d="${k.key}" ${def[k.key] ? 'checked' : ''}> ${esc(t(k.key))}</label>`).join('')}</div>
+    </div><div class="stab" data-s="tlook">
     <h3 class="sh">${esc(t('slabel'))}</h3>${radio('label_style', 'words', t('lwords'))}${radio('label_style', 'short', t('lshort'))}${radio('label_style', 'xx', t('lxx'))}
     <h3 class="sh">${esc(t('slook'))}</h3>${radio('look', 'gray', t('lgray'))}${radio('look', 'bw', t('lbw'))}${radio('look', 'color', t('lcolor'))}
     <p class="hint">${esc(t('lbw').split(':')[0])}: ${esc(t('lbwhint'))}</p>
     <h3 class="sh">${esc(t('sbox'))}</h3>${radio('box_style', 'black', t('bblack'))}${radio('box_style', 'white', t('bwhite'))}
     <h3 class="sh">${esc(t('sbw'))}: <b id="thv">${SET.bw_threshold}</b></h3>
     <input type="range" id="th" min="80" max="230" step="5" value="${SET.bw_threshold}"><canvas id="thp" hidden></canvas>
+    </div><div class="stab" data-s="tnever">
     <h3 class="sh">${esc(t('snever'))}</h3><p class="hint">${esc(t('sneverhint'))}</p><button class="btn small" id="nevtog"></button><div id="nev"></div>
+    </div></div>
     <p class="hint">${esc(t('sstored'))}</p>
     <div class="btns"><button class="btn" id="sreset">${esc(t('sreset'))}</button><button class="btn" id="mx">${esc(t('cancel'))}</button><button class="btn primary" id="sok">${esc(t('ssave'))}</button></div>`;
+  document.querySelectorAll('.stabs button').forEach(b => b.onclick = () => { document.querySelectorAll('.stabs button,.stab').forEach(x => x.classList.toggle('act', x.dataset.s === b.dataset.s)); $('.spart').scrollTop = 0; });
   let open = false;                           // the word list stays folded until asked for
   const drawNever = () => {
     $('#nevtog').hidden = !never.length; $('#nevtog').textContent = open ? t('nhide') : `${t('nshow')} (${never.length})`;
@@ -859,6 +870,10 @@ function openSettings() {
     $('#modal').hidden = true; renderList(); renderOv();
   };
 }
+
+// phone: zoom and preview sit in a small menu; a tap elsewhere closes it
+$('#bMore').onclick = e => { e.stopPropagation(); $('#vmenu').classList.toggle('open'); };
+document.addEventListener('click', e => { if (!e.target.closest('#vmenu')) $('#vmenu').classList.remove('open'); });
 
 // ---------------------------------------------------------------- small helpers
 function status(s) { $('#status').textContent = s; idleBar(); }

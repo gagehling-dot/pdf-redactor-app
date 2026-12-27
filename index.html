@@ -36,11 +36,14 @@
       <button id="prev" class="btn small" aria-label="previous page">&lsaquo;</button>
       <span id="plabel"></span>
       <button id="next" class="btn small" aria-label="next page">&rsaquo;</button>
-      <span class="grpb"><button id="zout" class="btn small" aria-label="zoom out">−</button><button id="zfit" class="btn small" aria-label="fit width"><span id="zl">100 %</span></button><button id="zin" class="btn small" aria-label="zoom in">+</button></span>
-      <button id="bDraw" class="btn small" disabled data-t="draw">✎ Draw box</button>
-      <button id="bTap" class="btn small" disabled data-t="tapw">👆 Tap words</button>
+      <button id="bDraw" class="btn small" disabled data-t="draw">✎ Box</button>
+      <button id="bTap" class="btn small" disabled data-t="tapw">👆 Word</button>
       <button id="bUndo" class="btn small" disabled aria-label="Undo">↶<span class="lbl" data-t="undow"> Undo</span></button>
+      <button id="bMore" class="btn small" data-ta="more" aria-label="More">⋯</button>
+      <span id="vmenu">
+      <span class="grpb"><button id="zout" class="btn small" aria-label="zoom out">−</button><button id="zfit" class="btn small" aria-label="fit width"><span id="zl">100 %</span></button><button id="zin" class="btn small" aria-label="zoom in">+</button></span>
       <label class="chk"><input type="checkbox" id="preview"> <span data-t="preview">preview</span></label>
+      </span>
     </div>
     <div id="pagewarn" hidden></div>
     <div id="stage">
@@ -63,14 +66,14 @@
   <aside id="panel">
     <h3 data-t="find">Find a word</h3>
     <div class="row"><input type="search" id="term" data-tp="termph" placeholder="Name, place …"><button id="bFind" class="btn" disabled data-t="go">Find</button></div>
-    <h3 data-t="auto">Automatic detection</h3>
+    <details id="dkinds" open><summary data-t="auto">Automatic detection</summary>
     <div id="kinds"></div>
-    <button id="bDetect" class="btn" disabled data-t="detect">Detect</button>
+    <button id="bDetect" class="btn" disabled data-t="detect">Detect</button></details>
     <h3 data-t="marks">Marks</h3>
     <label class="chk"><input type="checkbox" id="tags"> <span data-t="tags">write labels into the boxes</span></label>
     <div id="list" class="hint" data-t="nomarks">No marks yet.</div>
-    <h3 data-t="times">Timings (this device)</h3>
-    <div id="times" class="hint"></div>
+    <details><summary data-t="times">Timings (this device)</summary>
+    <div id="times" class="hint"></div></details>
     <div class="totop"><button id="bTop" class="btn small" data-t="totop">↑ Back to top</button></div>
   </aside>
 </main>
